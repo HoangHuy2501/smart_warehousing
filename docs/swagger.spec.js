@@ -609,6 +609,82 @@ function buildSwaggerSpec() {
           },
         },
       },
+      '/api/warehouse/DashboardPoReceipt': {
+        get: {
+          tags: ['Pos'],
+          summary: "Tổng hợp tạm nhập PO theo tháng",
+          description: "Tháng hiện tại và hai tháng trước, theo ngày phiếu tạm nhập. Chỉ gồm NPL M1–M6 có kế hoạch còn mở. Tháng không có dữ liệu sẽ không xuất hiện.",
+          responses: {
+            200: {
+              description: 'Mảng dữ liệu. Trả mảng rỗng khi không có bản ghi khớp.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        rcv_year: {"type":"integer","example":2026},
+                        rcv_month: {"type":"integer","minimum":1,"maximum":12,"example":11},
+                        total_po_qty: {"type":"number","description":"Tổng số lượng đặt cộng trên các dòng sau khi ghép tạm nhập. Một dòng PO có thể được cộng nhiều lần nếu có nhiều dòng tạm nhập."},
+                        total_temp_rcv_qty: {"type":"number","description":"Tổng số lượng tạm nhập."},
+                        total_temp_foc_qty: {"type":"number","description":"Tổng số lượng tạm nhập FOC."},
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            401: { description: 'Thiếu token hoặc phiên đăng nhập không hợp lệ.' },
+            429: { description: 'Vượt giới hạn đọc SQL.' },
+            503: { description: 'Hàng đợi SQL đang bận.' },
+          },
+        },
+      },
+      '/api/warehouse/DashboardDetailPoReceipt': {
+        get: {
+          tags: ['Pos'],
+          summary: "Chi tiết tạm nhập theo dòng PO",
+          description: "Trả các dòng khớp trong tháng hiện tại và hai tháng trước, theo ngày phiếu tạm nhập. Chỉ gồm NPL M1–M6 có kế hoạch còn mở. Kết quả sắp theo số tháng, mã PO và số dòng PO.",
+          responses: {
+            200: {
+              description: 'Mảng dữ liệu. Trả mảng rỗng khi không có bản ghi khớp.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        po_date: {"type":"string","format":"date-time","nullable":true},
+                        temp_rcv_date: {"type":"string","format":"date-time","nullable":false},
+                        su_reply_date: {"type":"string","format":"date-time","nullable":true},
+                        pmc_date: {"type":"string","format":"date-time","nullable":true},
+                        po_no: {"type":"string","nullable":false},
+                        mat_no: {"type":"string","nullable":false},
+                        mat_name: {"type":"string","nullable":true},
+                        mat_type: {"type":"string","nullable":false},
+                        mat_type_desc: {"type":"string","nullable":true},
+                        po_id: {"type":"integer","description":"Số dòng trên chứng từ PO (pur_order2.sheet_id)."},
+                        po_qty: {"type":"number","nullable":true},
+                        temp_rcv_qty: {"type":"number","nullable":true},
+                        temp_foc_qty: {"type":"number","nullable":true},
+                        late_date: {"type":"integer","nullable":true,"description":"Chênh lệch ngày giữa ngày dự kiến và ngày tạm nhập. Số dương là trễ."},
+                        gap_pmc_day: {"type":"integer","nullable":true,"description":"Chênh lệch ngày giữa ngày yêu cầu PMC và ngày tạm nhập."},
+                        mnth_rcv: {"type":"integer","minimum":1,"maximum":12},
+                        day_gap: {"type":"string","enum":["Early","Late","Normal"],"description":"Early khi lệch từ -7 ngày trở xuống, Late khi lệch trên 0 ngày, các trường hợp còn lại là Normal."},
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            401: { description: 'Thiếu token hoặc phiên đăng nhập không hợp lệ.' },
+            429: { description: 'Vượt giới hạn đọc SQL.' },
+            503: { description: 'Hàng đợi SQL đang bận.' },
+          },
+        },
+      },
       '/api/warehouse/pos': {
         get: {
           tags: ['Pos'],
