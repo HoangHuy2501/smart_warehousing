@@ -715,6 +715,12 @@ function buildSwaggerSpec() {
           description: 'Danh sách dùng điều kiện cố định của backend. Từ khóa tìm theo tiền tố mã PO, mã NPL, mã lô hoặc theo nội dung tên NPL và nhà cung cấp.',
           parameters: [
             { name: 'keyword', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'filter',
+              in: 'query',
+              description: 'Lọc theo trạng thái cùng với từ khóa. NOT_ARRIVED gồm mọi lô chưa có phiếu tạm nhập. DUE_SOO là tên tương thích của DUE_SOON. Bỏ trống để xem mọi trạng thái.',
+              schema: { type: 'string', enum: ['IN_STOCK', 'SEND_STOCK', 'WAITING_STOCK', 'WAITING_IQC', 'NOT_ARRIVED', 'OVERDUE', 'DUE_SOON', 'DUE_TODAY', 'NOT_YET_DUE', 'DUE_SOO'] },
+            },
             { name: 'page', in: 'query', schema: { type: 'integer', default: 1, minimum: 1 } },
             { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 15, minimum: 5, maximum: 100 } },
             {
