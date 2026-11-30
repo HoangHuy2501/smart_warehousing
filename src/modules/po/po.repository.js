@@ -563,11 +563,10 @@ class PoModel {
       `)
     return rows
   }
-  //bảng chi tiết nhập hàng
-  async DashboardDetailPoReceipt() {
-    const { rows } = await db.query(`
-      -- Dashboard PO list 
-      select  o1.check_date as po_date, o.sheet_no as po_no, o.sheet_id as po_id, 
+  // GET /api/warehouse/DashboardDetailPoReceipt — phân trang chi tiết tạm nhập.
+  async DashboardDetailPoReceipt({ page, pageSize } = {}) {
+    const query = `
+      select  n.id as notice_detail_id, o1.check_date as po_date, o.sheet_no as po_no, o.sheet_id as po_id, 
               o.goods_no as mat_no, g.goods_name as mat_name, gt.goods_type as mat_type, gt.goods_type_desc as mat_type_desc, 
               o.sheet_qty as po_qty, n.sheet_qty as temp_rcv_qty, n.sheet_qty1 as temp_foc_qty, 
               n1.sheet_date as temp_rcv_date, o.del_date as su_reply_date, datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) as late_date, 
@@ -590,9 +589,11 @@ class PoModel {
           AND n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
           and left (o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
           and n.sheet_no is not null
-      order by mnth_rcv, po_no, po_id
-      `)
-    return rows
+    `;
+    return pagination({
+      query, page, pageSize,
+      orderBy: 'mnth_rcv, po_no, po_id, notice_detail_id',
+    });
   }
 }
 
