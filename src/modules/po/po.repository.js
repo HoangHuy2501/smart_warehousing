@@ -540,6 +540,60 @@ class PoModel {
       `)
     return rows
   }
+  // dashboard xu hướng nhập hàng qua hàng tháng
+  async DashboardPoReceipt() {
+    const { rows } = await db.query(`
+      SELECT  YEAR(n1.sheet_date) AS rcv_year, MONTH(n1.sheet_date) AS rcv_month, SUM(ISNULL(o.sheet_qty, 0)) AS total_po_qty,
+        SUM(ISNULL(n.sheet_qty, 0)) AS total_temp_rcv_qty, SUM(ISNULL(n.sheet_qty1, 0)) AS total_temp_foc_qty
+    FROM pur_notice2 n WITH (NOLOCK)
+    INNER JOIN pur_notice1 n1 WITH (NOLOCK)  ON n1.sheet_no = n.sheet_no
+    INNER JOIN pur_order2 o WITH (NOLOCK)  ON n.pur_no = o.sheet_no  AND n.pur_id = o.sheet_id
+    INNER JOIN pur_order1 o1 WITH (NOLOCK) ON o.sheet_no = o1.sheet_no
+    INNER JOIN pur_plan2 p WITH (NOLOCK)  ON p.sheet_no = o.plan_no  AND p.sheet_id = o.plan_id
+    INNER JOIN pur_plan1 p1 WITH (NOLOCK) ON p1.sheet_no = p.sheet_no
+    INNER JOIN bas_goods g WITH (NOLOCK) ON g.goods_no = o.goods_no
+    INNER JOIN bas_goods_type gt WITH (NOLOCK) ON gt.goods_type = g.goods_type
+    WHERE  p.close_sw = 0 AND p1.close_sw = 0 and n.sheet_no is not null
+        -- Tháng hiện tại + 2 tháng trước
+        AND n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0 )
+        AND n1.sheet_date < DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0 )
+        AND LEFT(o.goods_no, 2) IN ( 'M1', 'M2', 'M3', 'M4', 'M5', 'M6' )
+    GROUP BY   YEAR(n1.sheet_date),   MONTH(n1.sheet_date)
+    ORDER BY  rcv_year,  rcv_month;
+      `)
+    return rows
+  }
+  //bảng chi tiết nhập hàng
+  async DashboardDetailPoReceipt() {
+    const { rows } = await db.query(`
+      -- Dashboard PO list 
+      select  o1.check_date as po_date, o.sheet_no as po_no, o.sheet_id as po_id, 
+              o.goods_no as mat_no, g.goods_name as mat_name, gt.goods_type as mat_type, gt.goods_type_desc as mat_type_desc, 
+              o.sheet_qty as po_qty, n.sheet_qty as temp_rcv_qty, n.sheet_qty1 as temp_foc_qty, 
+              n1.sheet_date as temp_rcv_date, o.del_date as su_reply_date, datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) as late_date, 
+              p.req_date as pmc_date, datediff(day, p.req_date, n1.sheet_date) as gap_pmc_day, 
+              month(n1.sheet_date) as mnth_rcv, 
+              case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7 then 'Early'
+              when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) > 0  then 'Late' else 
+              'Normal' end as day_gap
+      from pur_notice2 n with (nolock)
+      inner join  pur_notice1 n1 with(nolock) on n1.sheet_no = n.sheet_no
+      inner join pur_order2 o with(nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id 
+      inner join pur_order1 o1 with(nolock) on o.sheet_no = o1.sheet_no
+      inner join pur_plan2 p with(nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id 
+      inner join pur_plan1 p1 with(nolock) on p1.sheet_no = p.sheet_no  
+      inner join bas_goods g with(nolock) on g.goods_no = o.goods_no
+      inner join bas_goods_type gt with(nolock) on gt.goods_type = g.goods_type 
+      where p.close_sw = 0 and p1.close_sw = 0  
+          --and n1.sheet_date > '2026-09-01'
+          AND n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+          AND n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+          and left (o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+          and n.sheet_no is not null
+      order by mnth_rcv, po_no, po_id
+      `)
+    return rows
+  }
 }
 
 module.exports = new PoModel();
