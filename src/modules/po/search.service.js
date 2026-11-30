@@ -66,7 +66,7 @@ class SearchServices {
    * bucketCounts thống kê theo ngày dự kiến trên tập kết quả tìm kiếm.
    * Danh sách và các số đếm chạy đồng thời.
    *
-   * @param {object} query - { keyword?, page?, pageSize?, counts? }
+   * @param {object} query - { keyword?, filter?, page?, pageSize?, counts? }
    * @returns {Promise<object>} { items, total, page, pageSize, bucketCounts? }
    */
   async searchPos(query) {
@@ -78,6 +78,7 @@ class SearchServices {
     const ranges = computeBucketDates();
     const base = {
       keyword: kw,
+      filter: typeof query.filter === 'string' ? query.filter.trim().toUpperCase() : undefined,
       ...ranges,
       page,
       pageSize,

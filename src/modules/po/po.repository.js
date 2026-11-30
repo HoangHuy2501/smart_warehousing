@@ -333,6 +333,22 @@ class PoModel {
   // GET /api/warehouse/pos — SQL chung cho danh sách và số đếm.
   purchaseQuery(opts) {
     const sp = searchParams(opts);
+    const filter = opts.filter === 'DUE_SOO' ? 'DUE_SOON' : opts.filter;
+    // Dùng điều kiện cố định theo trạng thái PO.
+    const statusConditions = {
+      IN_STOCK: 'i.sheet_no IS NOT NULL AND i.sheet_sta = 1',
+      SEND_STOCK: 'i.sheet_no IS NOT NULL AND i.sheet_sta <> 1',
+      WAITING_STOCK: 'n.sheet_no IS NOT NULL AND n.sheet_sta1 = 1',
+      WAITING_IQC: 'n.sheet_no IS NOT NULL AND n.sheet_sta1 <> 1',
+      NOT_ARRIVED: 'n.sheet_no IS NULL',
+      OVERDUE: 'n.sheet_no IS NULL AND DATEDIFF(DAY, o.del_date, GETDATE()) > 0',
+      DUE_SOON: 'n.sheet_no IS NULL AND DATEDIFF(DAY, o.del_date, GETDATE()) BETWEEN -3 AND -1',
+      DUE_TODAY: 'n.sheet_no IS NULL AND DATEDIFF(DAY, o.del_date, GETDATE()) = 0',
+      NOT_YET_DUE: 'n.sheet_no IS NULL AND DATEDIFF(DAY, o.del_date, GETDATE()) < -3',
+    };
+    const statusCondition = Object.hasOwn(statusConditions, filter)
+      ? `AND (${statusConditions[filter]})`
+      : '';
     const source = `
     SELECT
       o1.close_sw, o1.rem, n.sheet_no, n.adj_result, o1.check_date as po_date,
@@ -395,6 +411,7 @@ class PoModel {
           AND a.goods_no = o.goods_no
           AND a.closed_at IS NULL
       )
+      ${statusCondition}
     `;
     // Tìm theo từ khóa trên tập PO đủ điều kiện cố định.
     const query = `
