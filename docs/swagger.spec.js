@@ -367,6 +367,7 @@ function buildSwaggerSpec() {
       { name: 'Auth', description: 'Dang nhap / dang xuat / thong tin phien (token x-auth-token)' },
       { name: 'Bootstrap', description: 'Lay du lieu / reset demo' },
       { name: 'Pos', description: 'Tim kiem PO mo (phan trang + bucket ETA)' },
+      { name: 'Stock', description: 'Báo cáo tồn kho' },
       { name: 'Lots', description: 'Lo hang: gan ke, IQC, chuyen ke' },
       { name: 'Slots', description: 'Ke hang' },
       { name: 'Accounts', description: 'Tai khoan — chi MANAGER (tru change-password: tu doi mat khau)' },
@@ -606,6 +607,72 @@ function buildSwaggerSpec() {
             401: { description: 'Phiên đăng nhập không hợp lệ hoặc thiếu token.' },
             429: { description: 'Vượt giới hạn đọc SQL.' },
             503: { description: 'Hàng đợi SQL đang bận.' },
+          },
+        },
+      },
+      '/api/warehouse/DashboardStatusInStock': {
+        get: {
+          tags: ['Stock'],
+          summary: 'Tổng quan giá trị tồn kho theo năm và tháng',
+          description: 'Giá trị tồn kho hiện tại (USD) tại kho 101, nhóm theo ngày nhập kho của NPL M1–M6. Phạm vi từ ngày 1/1 của ba năm trước. Chỉ trả nhóm, năm và tháng có dữ liệu.',
+          responses: {
+            200: {
+              description: 'Danh sách nhóm NPL. Trả mảng rỗng khi không có dữ liệu.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: ['mat_group', 'years'],
+                      properties: {
+                        mat_group: { type: 'string', enum: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'] },
+                        years: {
+                          type: 'array',
+                          description: 'Các năm theo thứ tự giảm dần.',
+                          items: {
+                            type: 'object',
+                            required: ['wh_year', 'stock_usd', 'months'],
+                            properties: {
+                              wh_year: { type: 'integer', example: 2025 },
+                              stock_usd: { type: 'number', nullable: true, example: 325.117436 },
+                              months: {
+                                type: 'array',
+                                description: 'Các tháng có dữ liệu theo thứ tự tăng dần.',
+                                items: {
+                                  type: 'object',
+                                  required: ['wh_month', 'thang', 'stock_usd'],
+                                  properties: {
+                                    wh_month: { type: 'integer', minimum: 1, maximum: 12 },
+                                    thang: { type: 'string', example: 'Tháng 10' },
+                                    stock_usd: { type: 'number', nullable: true, example: 296.253321 },
+                                  },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  example: [{
+                    mat_group: 'M1',
+                    years: [{
+                      wh_year: 2025,
+                      stock_usd: 325.117436,
+                      months: [
+                        { wh_month: 10, thang: 'Tháng 10', stock_usd: 296.253321 },
+                        { wh_month: 12, thang: 'Tháng 12', stock_usd: 28.864115 },
+                      ],
+                    }],
+                  }],
+                },
+              },
+            },
+            401: { description: 'Thiếu token hoặc phiên đăng nhập không hợp lệ.' },
+            429: { description: 'Vượt giới hạn đọc SQL.' },
+            503: { description: 'Hàng đợi SQL đang bận.' },
+            504: { description: 'Truy vấn SQL quá thời gian chờ.' },
           },
         },
       },
