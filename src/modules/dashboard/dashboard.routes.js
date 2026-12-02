@@ -3,6 +3,7 @@
 const overviewController = require('./overview.controller');
 const itDashboard = require('./it-dashboard.controller');
 const poDashboard = require('./po-dashboard.controller');
+const stockDashboard = require('./stock-dashboard.controller');
 const { requireAuth, requireManager, requireIt } = require('../../middleware/auth.middleware');
 const { asyncHandler } = require('../../util/async-handler');
 const { limitSqlReads } = require('../../middleware/sql-load.middleware');
@@ -15,7 +16,8 @@ module.exports = function registerDashboardRoutes(router) {
   // dashboard po
   router.get('/DashboardPoReceipt', requireAuth, limitSqlReads(poDashboard.DashboardPoReceipt));
   router.get('/DashboardDetailPoReceipt', requireAuth, limitSqlReads(poDashboard.DashboardDetailPoReceipt));
-
+  // dashboard stock
+  router.get('/DashboardStatusInStock', requireAuth, limitSqlReads(stockDashboard.DashboardStatusInStock));
   router.post(
     '/reset',
     requireAuth,

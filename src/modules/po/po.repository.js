@@ -385,7 +385,9 @@ class PoModel {
       o1.su_name11 AS [supplier],
       CAST(COALESCE(n.sheet_qty, o.sheet_qty - COALESCE((SELECT SUM(a.allocated_qty) FROM whs_slot_allocation AS a WHERE a.po_id = o.id), 0)) AS FLOAT) AS [qty],
       CAST(o.sheet_qty AS FLOAT) AS [sheetQty],
-      COALESCE(n.unit_no, o.unit_no) AS [unit],
+      (n.sheet_pri * n.sheet_qty* c.cur_rate)/ c2.cur_rate as temp_rcv_usd, 
+      n.unit_no as [temp_rcv_unit_no],
+      o.unit_no AS [po_unit_no],
       CAST(o.sheet_pri AS FLOAT) AS [unitPrice],
       CAST(CASE WHEN o1.check_sta = 'Y' THEN 1 ELSE 0 END AS BIT) AS [confirmed],
       o.del_date AS [eta],
@@ -405,6 +407,8 @@ class PoModel {
     left join pur_in1 i1 with(nolock) on i.sheet_no = i1.sheet_no
     left join pur_plan2 p with(nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id 
     left join pur_plan1 p1 with(nolock) on p1.sheet_no = p.sheet_no
+    left join bas_cur_acc c with(nolock) on c.cur_code = o1.cur_no and c.acc_period = FORMAT(CAST(o1.sheet_date AS DATE), 'yyyyMM')
+    left join bas_cur_acc c2 with(nolock) on c2.cur_code = 'USD' and c2.acc_period = FORMAT(CAST(o1.sheet_date AS DATE), 'yyyyMM')
     where o.close_sw = 0
       and o.sheet_sta = 1 and (n.adj_result <> 2 or n.adj_result is null)
       and o1.close_sw = 0 and o.st_no=101 and  p.close_sw = 0 and p1.close_sw = 0 
@@ -495,33 +499,61 @@ class PoModel {
   // danh sách đếm đơn PO theo trạng thái
   async CountPoByStatus() {
     const { rows } = await db.query(`
-        ;WITH PO_Base AS
+        ;WITH PO_Status AS
         (
-            SELECT 
-                o.id AS po_line_id, o.sheet_no,o.sheet_id, o.goods_no,o.del_date,n.sheet_no AS notice_no,n.sheet_sta1, i.sheet_no AS receipt_no,i.sheet_sta
+            SELECT
+                o.id        AS po_line_id,
+                o.sheet_no  AS po_no,
+                CASE
+                    WHEN i.sheet_no IS NOT NULL AND i.sheet_sta = 1  THEN 'IN_STOCK'        -- Đã nhập kho chính thức
+                    WHEN i.sheet_no IS NOT NULL AND i.sheet_sta <> 1 THEN 'SEND_STOCK'      -- Đã gửi yêu cầu nhập kho
+                    WHEN n.sheet_no IS NOT NULL AND n.sheet_sta1 = 1 THEN 'WAITING_STOCK'  -- Đã kiểm IQC
+                    WHEN n.sheet_no IS NOT NULL AND n.sheet_sta1 <> 1 THEN 'WAITING_IQC'   -- Chờ kiểm IQC
+                    WHEN DATEDIFF(DAY, o.del_date, GETDATE()) > 0               THEN 'OVERDUE'      -- Trễ hẹn
+                    WHEN DATEDIFF(DAY, o.del_date, GETDATE()) BETWEEN -3 AND -1 THEN 'DUE_SOON'     -- Sắp về
+                    WHEN DATEDIFF(DAY, o.del_date, GETDATE()) = 0               THEN 'DUE_TODAY'    -- Về hôm nay
+                    ELSE 'NOT_YET_DUE'                                                              -- Chưa đến hạn
+                END AS status_po
             FROM pur_order2 o WITH (NOLOCK)
             INNER JOIN pur_order1 o1 WITH (NOLOCK) ON o.sheet_no = o1.sheet_no
-            INNER JOIN bas_goods g WITH (NOLOCK)   ON g.goods_no = o.goods_no
+            INNER JOIN bas_goods g WITH (NOLOCK) ON g.goods_no = o.goods_no
             INNER JOIN bas_goods_type gt WITH (NOLOCK) ON gt.goods_type = g.goods_type
             LEFT JOIN pur_notice2 n WITH (NOLOCK) ON n.pur_no = o.sheet_no AND n.pur_id = o.sheet_id
-            LEFT JOIN pur_in2 i WITH (NOLOCK)  ON i.notice_no = n.sheet_no  AND i.notice_id = n.sheet_id
-            LEFT JOIN pur_plan2 pp WITH (NOLOCK) ON pp.sheet_no = o.plan_no  AND pp.sheet_id = o.plan_id
-            LEFT JOIN pur_plan1 pp1 WITH (NOLOCK)  ON pp1.sheet_no = pp.sheet_no
-            WHERE o.close_sw = 0 AND o.sheet_sta = 1 AND (n.adj_result <> 2 OR n.adj_result IS NULL)  AND o1.close_sw = 0 AND o.st_no = 101 AND pp.close_sw = 0
-                AND pp1.close_sw = 0  AND DATEDIFF(DAY, o.del_date, GETDATE()) BETWEEN -30 AND 30 AND LEFT(o.goods_no, 1) <> 'N'
+            LEFT JOIN pur_in2 i WITH (NOLOCK) ON i.notice_no = n.sheet_no AND i.notice_id = n.sheet_id
+            LEFT JOIN pur_plan2 p WITH (NOLOCK) ON p.sheet_no = o.plan_no AND p.sheet_id = o.plan_id
+            LEFT JOIN pur_plan1 p1 WITH (NOLOCK) ON p1.sheet_no = p.sheet_no
+            WHERE o.close_sw = 0
+              AND o.sheet_sta = 1
+              AND (n.adj_result <> 2 OR n.adj_result IS NULL)
+              AND o1.close_sw = 0
+              AND o.st_no = 101
+              AND p.close_sw = 0
+              AND p1.close_sw = 0
+              AND DATEDIFF(DAY, o.del_date, GETDATE()) BETWEEN -30 AND 30
+              AND LEFT(o.goods_no, 1) <> 'N'
         )
         SELECT
-            COUNT(DISTINCT CASE WHEN receipt_no IS NOT NULL AND sheet_sta = 1 THEN sheet_no END) AS [IN_STOCK], --[Đã nhập kho chính thức],
-            COUNT(DISTINCT CASE WHEN receipt_no IS NOT NULL AND sheet_sta <> 1 THEN sheet_no END) AS [SEND_STOCK], --[Đã gửi yêu cầu nhập kho],
-            COUNT(DISTINCT CASE WHEN notice_no IS NOT NULL AND sheet_sta1 = 1 THEN sheet_no END) AS [WAITING_STOCK], --[Đã kiểm IQC],
-            COUNT(DISTINCT CASE WHEN notice_no IS NOT NULL AND sheet_sta1 <> 1 THEN sheet_no END) AS [WAITING_IQC], --[Đang đợi kiểm IQC],
-            COUNT(DISTINCT CASE WHEN notice_no IS NULL THEN sheet_no END) AS [NOT_ARRIVED], --[Hàng chưa về],
-            COUNT(DISTINCT CASE WHEN notice_no IS NULL AND DATEDIFF(DAY, del_date, GETDATE()) > 0 THEN sheet_no END) AS [OVERDUE], --[Lô hàng trễ hẹn],
-            COUNT(DISTINCT CASE WHEN notice_no IS NULL AND DATEDIFF(DAY, del_date, GETDATE()) BETWEEN -3 AND -1 THEN sheet_no END) AS [DUE_SOO], --[Lô hàng dự kiến sắp về],
-            COUNT(DISTINCT CASE WHEN notice_no IS NULL  AND DATEDIFF(DAY, del_date, GETDATE()) = 0 THEN sheet_no END) AS [DUE_TODAY], --[Lô hàng dự kiến về hôm nay],
-            COUNT(DISTINCT CASE  WHEN notice_no IS NULL  AND DATEDIFF(DAY, del_date, GETDATE()) < -3 THEN sheet_no END) AS [NOT_YET_DUE] --[Lô hàng chưa giao]
-
-        FROM PO_Base;
+            ISNULL([IN_STOCK], 0)       AS IN_STOCK,
+            ISNULL([SEND_STOCK], 0)     AS SEND_STOCK,
+            ISNULL([WAITING_STOCK], 0)  AS WAITING_STOCK,
+            ISNULL([WAITING_IQC], 0)    AS WAITING_IQC,
+            ISNULL([OVERDUE], 0)        AS OVERDUE,
+            ISNULL([DUE_TODAY], 0)      AS DUE_TODAY,
+            ISNULL([DUE_SOON], 0)       AS DUE_SOON,
+            ISNULL([NOT_YET_DUE], 0)    AS NOT_YET_DUE
+        FROM
+        (
+            SELECT DISTINCT po_no, status_po
+            FROM PO_Status
+        ) s
+        PIVOT
+        (
+            COUNT(po_no)
+            FOR status_po IN
+            (
+                [IN_STOCK],[SEND_STOCK],[WAITING_STOCK],[WAITING_IQC],[OVERDUE],[DUE_TODAY],[DUE_SOON], [NOT_YET_DUE]
+            )
+        ) p;
     `);
     return rows;
   }
@@ -568,56 +600,75 @@ class PoModel {
   // dashboard xu hướng nhập hàng qua hàng tháng
   async DashboardPoReceipt() {
     const { rows } = await db.query(`
-      SELECT  YEAR(n1.sheet_date) AS rcv_year, MONTH(n1.sheet_date) AS rcv_month, SUM(ISNULL(o.sheet_qty, 0)) AS total_po_qty,
-        SUM(ISNULL(n.sheet_qty, 0)) AS total_temp_rcv_qty, SUM(ISNULL(n.sheet_qty1, 0)) AS total_temp_foc_qty
-    FROM pur_notice2 n WITH (NOLOCK)
-    INNER JOIN pur_notice1 n1 WITH (NOLOCK)  ON n1.sheet_no = n.sheet_no
-    INNER JOIN pur_order2 o WITH (NOLOCK)  ON n.pur_no = o.sheet_no  AND n.pur_id = o.sheet_id
-    INNER JOIN pur_order1 o1 WITH (NOLOCK) ON o.sheet_no = o1.sheet_no
-    INNER JOIN pur_plan2 p WITH (NOLOCK)  ON p.sheet_no = o.plan_no  AND p.sheet_id = o.plan_id
-    INNER JOIN pur_plan1 p1 WITH (NOLOCK) ON p1.sheet_no = p.sheet_no
-    INNER JOIN bas_goods g WITH (NOLOCK) ON g.goods_no = o.goods_no
-    INNER JOIN bas_goods_type gt WITH (NOLOCK) ON gt.goods_type = g.goods_type
-    WHERE  p.close_sw = 0 AND p1.close_sw = 0 and n.sheet_no is not null
-        -- Tháng hiện tại + 2 tháng trước
-        AND n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0 )
-        AND n1.sheet_date < DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0 )
-        AND LEFT(o.goods_no, 2) IN ( 'M1', 'M2', 'M3', 'M4', 'M5', 'M6' )
-    GROUP BY   YEAR(n1.sheet_date),   MONTH(n1.sheet_date)
-    ORDER BY  rcv_year,  rcv_month;
+      SET NOCOUNT ON;
+      ;with months as (
+          select DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0) as m
+          union all
+          select DATEADD(MONTH, 1, m) from months
+          where DATEADD(MONTH, 1, m) < DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+      ),
+      base as (
+          select o.sheet_no as po_no,
+                DATEADD(MONTH, DATEDIFF(MONTH, 0, n1.sheet_date), 0) as m,
+                case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7
+                      then 1 else 0 end as is_early
+          from pur_notice2 n with (nolock)
+          inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
+          inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
+          inner join pur_order1 o1 with (nolock) on o.sheet_no = o1.sheet_no
+          inner join pur_plan2 p with (nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
+          inner join pur_plan1 p1 with (nolock) on p1.sheet_no = p.sheet_no
+          inner join bas_goods g with (nolock) on g.goods_no = o.goods_no
+          inner join bas_goods_type gt with (nolock) on gt.goods_type = g.goods_type
+          where p.close_sw = 0 and p1.close_sw = 0
+              and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+              and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+              and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+              and n.sheet_no is not null
+      ),
+      agg as (
+          select m,
+                count(distinct case when is_early = 1 then po_no end) as po_nhap_som,
+                count(distinct po_no)                                 as total_po_receipt
+          from base
+          group by m
+      )
+      select YEAR(mo.m) AS rcv_year,
+              cast(MONTH(mo.m) as nvarchar(2)) as rcv_month,
+            isnull(a.po_nhap_som, 0)      as total_po_qty,       -- cột xanh
+            isnull(a.total_po_receipt, 0) as total_temp_rcv_qty   -- cột trắng
+      from months mo
+      left join agg a on a.m = mo.m
+      order by mo.m;
       `)
     return rows
   }
   // GET /api/warehouse/DashboardDetailPoReceipt — phân trang chi tiết tạm nhập.
   async DashboardDetailPoReceipt({ page, pageSize } = {}) {
     const query = `
-      select  n.id as notice_detail_id, o1.check_date as po_date, o.sheet_no as po_no, o.sheet_id as po_id, 
-              o.goods_no as mat_no, g.goods_name as mat_name, gt.goods_type as mat_type, gt.goods_type_desc as mat_type_desc, 
-              o.sheet_qty as po_qty, n.sheet_qty as temp_rcv_qty, n.sheet_qty1 as temp_foc_qty, 
-              n1.sheet_date as temp_rcv_date, o.del_date as su_reply_date, datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) as late_date, 
-              p.req_date as pmc_date, datediff(day, p.req_date, n1.sheet_date) as gap_pmc_day, 
-              month(n1.sheet_date) as mnth_rcv, 
-              case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7 then 'Early'
-              when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) > 0  then 'Late' else 
-              'Normal' end as day_gap
+      select n.id as notice_detail_id, n.def02 as [Style], gt.goods_type_desc as [Mat Type],o.sheet_id,
+            o.goods_no as [Mat No.], g.goods_name as [Mat Name],p.req_date  as [PMC Req Date],
+            o.del_date as [Supply Date],n1.sheet_date as [Temp Rcv Date],
+            case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7
+                  then o.sheet_no else N'' end as [PO Soon Receive],
+            datediff(day, p.req_date, n1.sheet_date) as [GAP Days (with PMC Date)]
       from pur_notice2 n with (nolock)
-      inner join  pur_notice1 n1 with(nolock) on n1.sheet_no = n.sheet_no
-      inner join pur_order2 o with(nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id 
-      inner join pur_order1 o1 with(nolock) on o.sheet_no = o1.sheet_no
-      inner join pur_plan2 p with(nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id 
-      inner join pur_plan1 p1 with(nolock) on p1.sheet_no = p.sheet_no  
-      inner join bas_goods g with(nolock) on g.goods_no = o.goods_no
-      inner join bas_goods_type gt with(nolock) on gt.goods_type = g.goods_type 
-      where p.close_sw = 0 and p1.close_sw = 0  
-          --and n1.sheet_date > '2026-09-01'
-          AND n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
-          AND n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
-          and left (o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+      inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
+      inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
+      inner join pur_order1 o1 with (nolock) on o.sheet_no = o1.sheet_no
+      inner join pur_plan2 p with (nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
+      inner join pur_plan1 p1 with (nolock) on p1.sheet_no = p.sheet_no
+      inner join bas_goods g with (nolock) on g.goods_no = o.goods_no
+      inner join bas_goods_type gt with (nolock) on gt.goods_type = g.goods_type
+      where p.close_sw = 0 and p1.close_sw = 0
+          and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+          and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+          and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
           and n.sheet_no is not null
     `;
     return pagination({
       query, page, pageSize,
-      orderBy: 'mnth_rcv, po_no, po_id, notice_detail_id',
+      orderBy: '[Temp Rcv Date],notice_detail_id',
     });
   }
 }
