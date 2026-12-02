@@ -1,6 +1,7 @@
 const { getPool, sql } = require('../../config/db-giBI.config')
 const pagination = require('../../util/pagination')
 
+const { executeSqlServerRequest } = require('../../config/db');
 
 class StockRepository {
     // dashboard trạng thái tồn kho tổng quan
@@ -35,18 +36,20 @@ class StockRepository {
         return result.recordset;
     }
     // dashboard danh sách bảng chi tiết tồn kho
-    async DetailInStock() {
-        const pool = await getPool();
-        const result = await pool.request().query(`
-            SET NOCOUNT ON;
+    async DetailInStock({ page, pageSize } = {}) {
+        const query = `
             select st.made_lot as [Mat Lot.], st.goods_type_desc as [Mat Type], st.goods_no as [Mat No.], st.goods_name as [Mat Name], 
             st.stock_in_date as [PO WH Date], datediff(day, st.stock_in_date, getdate()) as [Stock Days], st.end_qty as [Stock Qty]
             from bi_stock st with (nolock)
             where st.st_no = '101'  and st.end_qty > 0  and left(st.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
             and st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1)
-            order by [Stock Days] desc, st.goods_no, st.made_lot;
-            `)
-        return result.recordset;
+        `;
+        const pool = await getPool();
+        return pagination({
+            query, page, pageSize,
+            orderBy: '[Stock Days] DESC, [Mat No.], [Mat Lot.]',
+            executeQuery: (text, params) => executeSqlServerRequest(pool.request(), text, params),
+        });
     }
 }
 module.exports = new StockRepository()

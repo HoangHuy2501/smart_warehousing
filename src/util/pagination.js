@@ -15,7 +15,7 @@ function positiveInt(value, fallback, max = Number.MAX_SAFE_INTEGER) {
 // Lấy trang kết quả và đếm số dòng theo cùng câu SELECT.
 async function pagination({
   query, params = [], page, pageSize, orderBy = '(SELECT NULL)',
-  count = true, distinctBy, withSql = '', parallel = false,
+  count = true, distinctBy, withSql = '', parallel = false, executeQuery = db.query,
 }) {
   const currentPage = positiveInt(page, 1);
   const limit = positiveInt(pageSize, 20, 500);
@@ -36,7 +36,7 @@ async function pagination({
     ? `, COUNT(DISTINCT pg_source.${pg ? '"' + distinctBy + '"' : '[' + distinctBy + ']'}) AS ${pg ? '"totalDistinct"' : '[totalDistinct]'}`
     : '';
   // Đọc dữ liệu trang theo thứ tự và số dòng đã tính.
-  const fetchPage = () => db.query(`
+  const fetchPage = () => executeQuery(`
     ${withSql}
     SELECT *
     ${from}
@@ -44,7 +44,7 @@ async function pagination({
     OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
   `, [...params, offset, limit]);
 
-  const countResult = count ? db.query(`
+  const countResult = count ? executeQuery(`
     ${withSql}
     SELECT ${countFunction}(*) AS ${totalAlias}${distinctCount}
     ${from};
