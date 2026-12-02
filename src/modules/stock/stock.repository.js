@@ -51,5 +51,30 @@ class StockRepository {
             executeQuery: (text, params) => executeSqlServerRequest(pool.request(), text, params),
         });
     }
+    // tổng usd tồn kho từ năm 2023 đến nay
+    async TotalStockUSD() {
+        const pool = await getPool();
+        const result = await pool.request().query(`
+            select sum(st.end_usd) as stock_usd
+            from bi_stock st with (nolock)
+            where st.st_no = '101'  and st.end_qty > 0  and left(st.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+            and st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1)   -- từ 2023
+        `)
+        return result.recordset;
+    }
+    // tổng usd tồn kho hơn 1 tháng
+    async TotalStockUSDOverOneMonth() {
+        const pool = await getPool();
+        const result = await pool.request().query(`
+        SELECT  sum(st.end_usd) as stockOverOneMonth
+        FROM bi_stock st WITH (NOLOCK)
+        WHERE st.st_no = '101'
+            AND st.end_qty > 0
+            AND LEFT(st.goods_no, 2) IN ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+            AND st.stock_in_date >= DATEFROMPARTS(YEAR(GETDATE()) - 3, 1, 1)
+            AND st.stock_in_date < DATEADD(DAY, -30, GETDATE());
+        `)
+        return result.recordset;
+    }
 }
 module.exports = new StockRepository()

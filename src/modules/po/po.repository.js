@@ -602,7 +602,7 @@ class PoModel {
     const { rows } = await db.query(`
       SET NOCOUNT ON;
       ;with months as (
-          select DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0) as m
+          select DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 4, 0) as m
           union all
           select DATEADD(MONTH, 1, m) from months
           where DATEADD(MONTH, 1, m) < DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
@@ -621,7 +621,7 @@ class PoModel {
           inner join bas_goods g with (nolock) on g.goods_no = o.goods_no
           inner join bas_goods_type gt with (nolock) on gt.goods_type = g.goods_type
           where p.close_sw = 0 and p1.close_sw = 0
-              and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+              and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 4, 0)
               and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
               and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
               and n.sheet_no is not null
@@ -670,6 +670,42 @@ class PoModel {
       query, page, pageSize,
       orderBy: '[Temp Rcv Date],notice_detail_id',
     });
+  }
+  // tổng giá trị lô hàng giao sớm
+  async sumEarlyPoReceipt() {
+    const { rows } = await db.query(`
+        select count(*) as totalEarlyPoReceipt
+    from pur_notice2 n with (nolock)
+      inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
+      inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
+      inner join pur_order1 o1 with (nolock) on o.sheet_no = o1.sheet_no
+      inner join pur_plan2 p with (nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
+      inner join pur_plan1 p1 with (nolock) on p1.sheet_no = p.sheet_no
+  where p.close_sw = 0 and p1.close_sw = 0
+      and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+      and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+      and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+      and n.sheet_no is not null and datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7
+      `)
+    return rows
+  }
+  // -- count lô hàng dự kiến về trong 1 tuần
+  async countPoReceiptNext7Days() {
+    const { rows } = await db.query(`
+      select count(*) as totalReceiptNext7Days
+      from pur_notice2 n with (nolock)
+        inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
+        inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
+        inner join pur_order1 o1 with (nolock) on o.sheet_no = o1.sheet_no
+        inner join pur_plan2 p with (nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
+        inner join pur_plan1 p1 with (nolock) on p1.sheet_no = p.sheet_no
+    where p.close_sw = 0 and p1.close_sw = 0
+        and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+        and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+        and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
+        and n.sheet_no is not null and (datediff(day, o.del_date, getdate()) > -7 and datediff(day, o.del_date, getdate()) <= 0 )
+      `)
+    return rows
   }
 }
 
