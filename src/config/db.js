@@ -86,4 +86,4 @@ async function withTransaction(fn) {
   }
 }
 
-module.exports = { getMode, getDialect, query, withTransaction };
+module.exports = { getMode, getDialect, query, withTransaction, executeSqlServerRequest };

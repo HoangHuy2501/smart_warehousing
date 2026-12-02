@@ -1,18 +1,7 @@
 const { getPool, sql } = require('../../config/db-giBI.config')
 const pagination = require('../../util/pagination')
 
-const { executeBatch } = require('../../util/api-sql-deadline');
-
-// Chạy SQL phân trang trên pool BI với tham số OFFSET/FETCH.
-async function queryStockPage(text, params) {
-    const pool = await getPool();
-    const request = pool.request();
-    let index = 0;
-    const query = text.replace(/\?/g, () => `@p${++index}`);
-    params.forEach((value, i) => request.input(`p${i + 1}`, sql.BigInt, value));
-    const result = await executeBatch(request, query);
-    return { rows: result.recordset };
-}
+const { executeSqlServerRequest } = require('../../config/db');
 
 class StockRepository {
     // dashboard trạng thái tồn kho tổng quan
@@ -55,10 +44,11 @@ class StockRepository {
             where st.st_no = '101'  and st.end_qty > 0  and left(st.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
             and st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1)
         `;
+        const pool = await getPool();
         return pagination({
             query, page, pageSize,
-            orderBy: '[Stock Days] DESC, [Mat No.], [Mat Lot.], [PO WH Date], [Mat Type], [Mat Name], [Stock Qty]',
-            executeQuery: queryStockPage,
+            orderBy: '[Stock Days] DESC, [Mat No.], [Mat Lot.]',
+            executeQuery: (text, params) => executeSqlServerRequest(pool.request(), text, params),
         });
     }
 }
