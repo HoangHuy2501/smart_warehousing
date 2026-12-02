@@ -18,15 +18,18 @@ class StockService {
             groups.get(mat_group).years.push({
                 wh_year,
                 stock_usd,
-                months: detail.map(({ wh_month, thang, stock_usd }) => ({
+                months: detail.map(({ wh_month, stock_usd }) => ({
                     wh_month,
-                    thang,
                     stock_usd,
                 })),
             });
         }
         return [...groups.values()];
-
+    }
+    // dashboard chi tiết tồn kho theo từng lô hàng
+    async DetailInStock() {
+        const rows = await StockRepository.DetailInStock();
+        return rows;
     }
 }
 module.exports = new StockService()

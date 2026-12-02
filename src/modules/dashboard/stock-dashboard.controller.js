@@ -7,4 +7,8 @@ const { ApiError } = require('../../util/api-error');
 async function DashboardStatusInStock(req, res) {
     res.json(await dashboard.DashboardStatusInStock());
 }
-module.exports = { DashboardStatusInStock };
+//dashboard chi tiết tồn kho theo từng lô hàng
+async function DetailInStock(req, res) {
+    res.json(await dashboard.DetailInStock());
+}
+module.exports = { DashboardStatusInStock, DetailInStock };
