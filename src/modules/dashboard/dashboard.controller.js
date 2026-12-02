@@ -14,12 +14,12 @@ async function DashboardCountStatusPOAndStock(req, res) {
             StockRepository.TotalStockUSDOverOneMonth()
         ]);
     res.json({
-        emptySlotCount,
-        totalEarlyPoReceipt,
-        totalReceiptNext7Days,
-        stockUsd,
-        stockOverOneMonth,
-        totalFailNotService: 0
+        emptySlotCount: emptySlotCount?.[0]?.empty_slot_count ?? 0,
+        totalEarlyPoReceipt: totalEarlyPoReceipt?.[0]?.totalEarlyPoReceipt ?? 0,
+        totalReceiptNext7Days: totalReceiptNext7Days?.[0]?.totalReceiptNext7Days ?? 0,
+        stockUsd: stockUsd?.[0]?.stock_usd ?? 0,
+        stockOverOneMonth: stockOverOneMonth?.[0]?.stockOverOneMonth ?? 0,
+        totalFailNotService: 0,
     });
 }
 module.exports = {
