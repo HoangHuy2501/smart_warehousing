@@ -610,6 +610,123 @@ function buildSwaggerSpec() {
           },
         },
       },
+      '/api/warehouse/DashboardCountStatusPOAndStock': {
+        get: {
+          tags: ['Stock'],
+          summary: 'Tổng quan kệ, PO và tồn kho',
+          description: 'Trả các chỉ số tổng quan từ kho và PO. Các kết quả truy vấn được trả dưới dạng mảng chứa một dòng tổng hợp.',
+          responses: {
+            200: {
+              description: 'Các chỉ số tổng quan.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: [
+                      'emptySlotCount', 'totalEarlyPoReceipt', 'totalReceiptNext7Days',
+                      'stockUsd', 'stockOverOneMonth', 'totalFailNotService',
+                    ],
+                    properties: {
+                      emptySlotCount: {
+                        type: 'array',
+                        description: 'Số kệ đang hoạt động và không còn lượt gán mở.',
+                        items: {
+                          type: 'object',
+                          required: ['empty_slot_count'],
+                          properties: {
+                            empty_slot_count: { type: 'integer', minimum: 0, example: 125 },
+                          },
+                        },
+                      },
+                      totalEarlyPoReceipt: {
+                        type: 'array',
+                        description: 'Số dòng tạm nhập sớm ít nhất 7 ngày so với ngày giao dự kiến, trong tháng hiện tại và hai tháng trước.',
+                        items: {
+                          type: 'object',
+                          required: ['totalEarlyPoReceipt'],
+                          properties: {
+                            totalEarlyPoReceipt: { type: 'integer', minimum: 0, example: 18 },
+                          },
+                        },
+                      },
+                      totalReceiptNext7Days: {
+                        type: 'array',
+                        description: 'Số dòng đã có phiếu tạm nhập trong tháng hiện tại và hai tháng trước, với ngày giao dự kiến từ hôm nay đến 6 ngày sau.',
+                        items: {
+                          type: 'object',
+                          required: ['totalReceiptNext7Days'],
+                          properties: {
+                            totalReceiptNext7Days: { type: 'integer', minimum: 0, example: 24 },
+                          },
+                        },
+                      },
+                      stockUsd: {
+                        type: 'array',
+                        description: 'Giá trị tồn kho USD tại kho 101 cho NPL M1–M6 có tồn dương và nhập từ đầu năm của ba năm trước.',
+                        items: {
+                          type: 'object',
+                          required: ['stock_usd'],
+                          properties: {
+                            stock_usd: { type: 'number', nullable: true, example: 555000.25 },
+                          },
+                        },
+                      },
+                      stockOverOneMonth: {
+                        type: 'array',
+                        description: 'Phần giá trị tồn kho USD của các dòng nhập hơn 30 ngày trước.',
+                        items: {
+                          type: 'object',
+                          required: ['stockOverOneMonth'],
+                          properties: {
+                            stockOverOneMonth: { type: 'number', nullable: true, example: 147500.5 },
+                          },
+                        },
+                      },
+                      totalFailNotService: {
+                        type: 'integer',
+                        enum: [0],
+                        description: 'Hiện trả cố định 0, chưa có truy vấn thống kê.',
+                      },
+                    },
+                  },
+                  example: {
+                    "emptySlotCount": [
+                      {
+                        "empty_slot_count": 125
+                      }
+                    ],
+                    "totalEarlyPoReceipt": [
+                      {
+                        "totalEarlyPoReceipt": 18
+                      }
+                    ],
+                    "totalReceiptNext7Days": [
+                      {
+                        "totalReceiptNext7Days": 24
+                      }
+                    ],
+                    "stockUsd": [
+                      {
+                        "stock_usd": 555000.25
+                      }
+                    ],
+                    "stockOverOneMonth": [
+                      {
+                        "stockOverOneMonth": 147500.5
+                      }
+                    ],
+                    "totalFailNotService": 0
+                  },
+                },
+              },
+            },
+            401: { description: 'Thiếu token hoặc phiên đăng nhập không hợp lệ.' },
+            429: { description: 'Vượt giới hạn đọc SQL.' },
+            503: { description: 'Hàng đợi SQL đang bận.' },
+            504: { description: 'Truy vấn SQL quá thời gian chờ.' },
+          },
+        },
+      },
       '/api/warehouse/DetailInStock': {
         get: {
           tags: ['Stock'],
