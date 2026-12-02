@@ -610,6 +610,64 @@ function buildSwaggerSpec() {
           },
         },
       },
+      '/api/warehouse/DetailInStock': {
+        get: {
+          tags: ['Stock'],
+          summary: 'Chi tiết tồn kho theo lô',
+          description: 'Các lô NPL M1–M6 còn tồn tại kho 101, nhập từ đầu năm của ba năm trước. Sắp theo số ngày tồn giảm dần.',
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+            { name: 'pageSize', in: 'query', description: 'Tối đa 500 dòng mỗi trang.', schema: { type: 'integer', minimum: 1, default: 20 } },
+          ],
+          responses: {
+            200: {
+              description: 'Trang dữ liệu và thông tin phân trang.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['data', 'pagination'],
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            'Mat Lot.': { type: 'string', nullable: true },
+                            'Mat Type': { type: 'string', nullable: true },
+                            'Mat No.': { type: 'string' },
+                            'Mat Name': { type: 'string', nullable: true },
+                            'PO WH Date': { type: 'string', format: 'date-time' },
+                            'Stock Days': { type: 'integer' },
+                            'Stock Qty': { type: 'number' },
+                          },
+                        },
+                      },
+                      pagination: {
+                        type: 'object',
+                        properties: {
+                          page: { type: 'integer' },
+                          pageSize: { type: 'integer' },
+                          totalItems: { type: 'integer' },
+                          totalDistinct: { type: 'integer', nullable: true },
+                          totalPages: { type: 'integer' },
+                          hasNextPage: { type: 'boolean' },
+                          hasPreviousPage: { type: 'boolean' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            400: { description: 'Tham số phân trang không hợp lệ (invalid_pagination).' },
+            401: { description: 'Thiếu token hoặc phiên đăng nhập không hợp lệ.' },
+            429: { description: 'Vượt giới hạn đọc SQL.' },
+            503: { description: 'Hàng đợi SQL đang bận.' },
+            504: { description: 'Truy vấn SQL quá thời gian chờ.' },
+          },
+        },
+      },
       '/api/warehouse/DashboardStatusInStock': {
         get: {
           tags: ['Stock'],

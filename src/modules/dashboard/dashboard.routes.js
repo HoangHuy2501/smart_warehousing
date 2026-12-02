@@ -18,6 +18,7 @@ module.exports = function registerDashboardRoutes(router) {
   router.get('/DashboardDetailPoReceipt', requireAuth, limitSqlReads(poDashboard.DashboardDetailPoReceipt));
   // dashboard stock
   router.get('/DashboardStatusInStock', requireAuth, limitSqlReads(stockDashboard.DashboardStatusInStock));
+  router.get('/DetailInStock', requireAuth, limitSqlReads(stockDashboard.DetailInStock));
   router.post(
     '/reset',
     requireAuth,

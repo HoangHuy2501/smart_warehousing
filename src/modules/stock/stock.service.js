@@ -27,9 +27,8 @@ class StockService {
         return [...groups.values()];
     }
     // dashboard chi tiết tồn kho theo từng lô hàng
-    async DetailInStock() {
-        const rows = await StockRepository.DetailInStock();
-        return rows;
+    async DetailInStock(options) {
+        return StockRepository.DetailInStock(options);
     }
 }
 module.exports = new StockService()
