@@ -733,6 +733,7 @@ function buildSwaggerSpec() {
           summary: 'Chi tiết tồn kho theo lô',
           description: 'Các lô NPL M1–M6 còn tồn tại kho 101, nhập từ đầu năm của ba năm trước. Sắp theo số ngày tồn giảm dần.',
           parameters: [
+            { name: 'keyword', in: 'query', schema: { type: 'string' }, description: 'Tìm theo một phần mã lô, mô tả loại NPL hoặc mã NPL.' },
             { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
             { name: 'pageSize', in: 'query', description: 'Tối đa 500 dòng mỗi trang.', schema: { type: 'integer', minimum: 1, default: 20 } },
           ],
