@@ -644,7 +644,9 @@ class PoModel {
     return rows
   }
   // GET /api/warehouse/DashboardDetailPoReceipt — phân trang chi tiết tạm nhập.
-  async DashboardDetailPoReceipt({ page, pageSize } = {}) {
+  async DashboardDetailPoReceipt({ page, pageSize, keyword } = {}) {
+    const term = typeof keyword === 'string' ? keyword.trim() : '';
+    const pattern = term ? `%${term}%` : null;
     const query = `
       select n.id as notice_detail_id, n.def02 as [Style], gt.goods_type_desc as [Mat Type],o.sheet_id,
             o.goods_no as [Mat No.], g.goods_name as [Mat Name],p.req_date  as [PMC Req Date],
@@ -665,9 +667,15 @@ class PoModel {
           and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
           and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
           and n.sheet_no is not null
+          AND (
+            CAST(? AS NVARCHAR(4000)) IS NULL
+            OR n.def02 LIKE ?
+            OR o.goods_no LIKE ?
+            OR g.goods_name LIKE ?
+          )
     `;
     return pagination({
-      query, page, pageSize,
+      query, params: [pattern, pattern, pattern, pattern], page, pageSize,
       orderBy: '[Temp Rcv Date],notice_detail_id',
     });
   }
