@@ -1219,6 +1219,8 @@ function buildSwaggerSpec() {
                         keeperId: { type: 'string', nullable: true },
                         keeperName: { type: 'string', nullable: true },
                         lotCount: { type: 'integer' },
+                        statuses: { type: 'array', items: { type: 'string' }, example: ['WAITING_IQC'] },
+                        hasIqcFail: { type: 'boolean', description: 'Có lượt gán đang mở với kết luận FAIL_ACCEPT hoặc FAIL_RETURN.' },
                       },
                     },
                   },

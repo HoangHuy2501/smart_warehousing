@@ -271,7 +271,10 @@ class SlotServices {
   }
   // Lấy danh sách kệ theo warehouse, row, floor, position, status, keeper, limit, offset
   async listSlots() {
-    return await SlotRepository.listWarehouseSlots();
+    const rows = await SlotRepository.listWarehouseSlots();
+    return rows.map(({ statusList, ...slot }) => ({
+      ...slot, statuses: statusList ? statusList.split(',') : [],
+    }));
   }
   // Lấy chi tiết kệ theo code
   async getSlotDetails(code) {
