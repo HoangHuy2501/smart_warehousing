@@ -620,21 +620,29 @@ class SlotModel {
   //danh sách kệ theo warehouse, row, floor, position, status, keeper, limit, offset
   async listWarehouseSlots() {
     const { rows } = await db.query(`
-      SELECT  s.code, s.warehouse, s.slot_row AS [row], CAST(s.floor AS int) AS [floor],
-          CAST(s.position AS int) AS [position],  CAST(s.active AS bit) AS [active],
-          CAST(s.locked AS bit) AS [locked], CAST(s.is_full AS bit) AS [full],
-          s.keeper_emp_no AS [keeperId],  e.emp_name AS [keeperName], ISNULL(a.lot_count, 0) AS [lotCount]
+      WITH allocation_by_status AS (
+        SELECT slot_code, status, COUNT(*) AS allocation_count,
+          MAX(CASE WHEN iqc_decision IN ('FAIL_ACCEPT', 'FAIL_RETURN') THEN 1 ELSE 0 END) AS has_iqc_fail
+        FROM dbo.whs_slot_allocation
+        WHERE closed_at IS NULL
+        GROUP BY slot_code, status
+      ), allocation_by_slot AS (
+        SELECT slot_code, SUM(allocation_count) AS lot_count,
+          STRING_AGG(status, ',') AS status_list, MAX(has_iqc_fail) AS has_iqc_fail
+        FROM allocation_by_status
+        GROUP BY slot_code
+      )
+      SELECT s.code, s.warehouse, s.slot_row AS [row], CAST(s.floor AS int) AS [floor],
+        CAST(s.position AS int) AS [position], CAST(s.active AS bit) AS [active],
+        CAST(s.locked AS bit) AS [locked], CAST(s.is_full AS bit) AS [full],
+        s.keeper_emp_no AS [keeperId], e.emp_name AS [keeperName], ISNULL(a.lot_count, 0) AS [lotCount],
+        a.status_list AS [statusList], CAST(ISNULL(a.has_iqc_fail, 0) AS bit) AS [hasIqcFail]
       FROM dbo.whs_slots AS s
       LEFT JOIN dbo.bas_emp AS e ON e.emp_no = s.keeper_emp_no
-      LEFT JOIN (
-          SELECT   slot_code,  COUNT(*) AS lot_count
-          FROM dbo.whs_slot_allocation
-          WHERE closed_at IS NULL
-          GROUP BY slot_code
-      ) AS a  ON a.slot_code = s.code
-      ORDER BY s.warehouse, s.slot_row, [floor],[position], s.code;
-      `)
-    return rows
+      LEFT JOIN allocation_by_slot AS a ON a.slot_code = s.code
+      ORDER BY s.warehouse, s.slot_row, [floor], [position], s.code;
+    `);
+    return rows;
   }
   // lấy chi tiết kệ theo code
   async getSlotDetails(code) {
