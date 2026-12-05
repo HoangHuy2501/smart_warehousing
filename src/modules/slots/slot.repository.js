@@ -638,9 +638,7 @@ class SlotModel {
   }
   // lấy chi tiết kệ theo code
   async getSlotDetails(code) {
-    const { rows } = await db.request()
-      .input("code", sql.NVarChar, code)
-      .query(`
+    const { rows } = await db.query(`
         SELECT a.id AS [id], a.slot_code AS [shelfCode], o.sheet_no AS [poNumber], a.goods_no AS [itemCode],
           g.goods_name AS [material], a.lot_no AS [lotNo],o.unit_no AS [unit],a.status AS [status],
           CASE WHEN a.status = 'IN_STOCK' THEN a.qty_in_stock
@@ -652,10 +650,10 @@ class SlotModel {
           ON o.id = a.po_id
       LEFT JOIN dbo.bas_goods AS g
           ON g.goods_no = a.goods_no
-      WHERE a.slot_code = @code
+      WHERE a.slot_code = ?
         AND a.closed_at IS NULL
       ORDER BY a.allocated_at DESC, a.id DESC;
-      `)
+      `, [code])
     return rows
   }
 }
