@@ -160,8 +160,8 @@ class ActivityModel {
       OR a.user_name LIKE ?
       OR a.emp_no LIKE ?
       OR a.slot_code LIKE ?
-      OR a.detail LIKE ?
-      OR a.action_key LIKE ?
+      --OR a.detail LIKE ?
+      --OR a.action_key LIKE ?
     )
     AND (
       CAST(? AS NVARCHAR(40)) IS NULL

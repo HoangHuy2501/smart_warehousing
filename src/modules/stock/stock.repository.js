@@ -40,7 +40,7 @@ class StockRepository {
         const term = typeof keyword === 'string' ? keyword.trim() : '';
         const pattern = term ? `%${term}%` : null;
         const query = `
-            select st.made_lot as [Mat Lot.], st.goods_type_desc as [Mat Type], st.goods_no as [Mat No.], st.goods_name as [Mat Name], 
+            select st.made_lot as [Mat Lot.],st.cust_style as [Style], st.goods_type_desc as [Mat Type], st.goods_no as [Mat No.], st.goods_name as [Mat Name], 
             st.stock_in_date as [PO WH Date], datediff(day, st.stock_in_date, getdate()) as [Stock Days], st.end_qty as [Stock Qty]
             from bi_stock st with (nolock)
             where st.st_no = '101'  and st.end_qty > 0  and left(st.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
@@ -50,37 +50,25 @@ class StockRepository {
                 OR st.made_lot LIKE ?
                 OR st.goods_type_desc LIKE ?
                 OR st.goods_no LIKE ?
+                OR st.cust_style LIKE ?
             )
         `;
         const pool = await getPool();
         return pagination({
-            query, params: [pattern, pattern, pattern, pattern], page, pageSize,
+            query, params: [pattern, pattern, pattern, pattern, pattern], page, pageSize,
             orderBy: '[Stock Days] DESC, [Mat No.], [Mat Lot.]',
             executeQuery: (text, params) => executeSqlServerRequest(pool.request(), text, params),
         });
     }
-    // tổng usd tồn kho từ năm 2023 đến nay
-    async TotalStockUSD() {
+    // tổng usd tồn kho từ năm 2023 đến nay và tổng usd tồn kho hơn 1 tháng
+    async TotalStockUSDAndUSDOverOneMonth() {
         const pool = await getPool();
         const result = await pool.request().query(`
-            select sum(st.end_usd) as stock_usd
+            select
+                sum(case when st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1) then st.end_usd else 0 end) as stock_usd,
+                sum(case when st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1) and st.stock_in_date <  dateadd(day, -30, getdate()) then st.end_usd else 0 end) as stockOverOneMonth
             from bi_stock st with (nolock)
-            where st.st_no = '101'  and st.end_qty > 0  and left(st.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
-            and st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1)   -- từ 2023
-        `)
-        return result.recordset;
-    }
-    // tổng usd tồn kho hơn 1 tháng
-    async TotalStockUSDOverOneMonth() {
-        const pool = await getPool();
-        const result = await pool.request().query(`
-        SELECT  sum(st.end_usd) as stockOverOneMonth
-        FROM bi_stock st WITH (NOLOCK)
-        WHERE st.st_no = '101'
-            AND st.end_qty > 0
-            AND LEFT(st.goods_no, 2) IN ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
-            AND st.stock_in_date >= DATEFROMPARTS(YEAR(GETDATE()) - 3, 1, 1)
-            AND st.stock_in_date < DATEADD(DAY, -30, GETDATE());
+            where st.st_no = '101' and st.end_qty > 0 and st.goods_no like 'm[1-6]%';
         `)
         return result.recordset;
     }

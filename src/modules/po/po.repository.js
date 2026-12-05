@@ -452,7 +452,7 @@ class PoModel {
       parallel: true,
       page: opts.page,
       pageSize: opts.pageSize,
-      orderBy: '[mat_no]',
+      orderBy: '[mat_no], [mat_type]',
     });
     return { rows: result.data, total: result.pagination.totalItems, poTotal: result.pagination.totalDistinct };
   }
@@ -679,39 +679,26 @@ class PoModel {
       orderBy: '[Temp Rcv Date],notice_detail_id',
     });
   }
-  // tổng giá trị lô hàng giao sớm
-  async sumEarlyPoReceipt() {
+  // tổng giá trị lô hàng giao sớm và lô hàng dự kiến về trong 1 tuần và tỏng số kệ trống
+  async sumEarlyPoReceiptAndEmptySlotsAndTotalReceiptNext7Days() {
     const { rows } = await db.query(`
-        select count(*) as totalEarlyPoReceipt
-    from pur_notice2 n with (nolock)
-      inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
-      inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
-      inner join pur_order1 o1 with (nolock) on o.sheet_no = o1.sheet_no
-      inner join pur_plan2 p with (nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
-      inner join pur_plan1 p1 with (nolock) on p1.sheet_no = p.sheet_no
-  where p.close_sw = 0 and p1.close_sw = 0
-      and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
-      and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
-      and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
-      and n.sheet_no is not null and datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7
-      `)
-    return rows
-  }
-  // -- count lô hàng dự kiến về trong 1 tuần
-  async countPoReceiptNext7Days() {
-    const { rows } = await db.query(`
-      select count(*) as totalReceiptNext7Days
-      from pur_notice2 n with (nolock)
-        inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
-        inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
-        inner join pur_order1 o1 with (nolock) on o.sheet_no = o1.sheet_no
-        inner join pur_plan2 p with (nolock) on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
-        inner join pur_plan1 p1 with (nolock) on p1.sheet_no = p.sheet_no
-    where p.close_sw = 0 and p1.close_sw = 0
-        and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
-        and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
-        and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
-        and n.sheet_no is not null and (datediff(day, o.del_date, getdate()) > -7 and datediff(day, o.del_date, getdate()) <= 0 )
+        select
+            (select count(*) from whs_slots as s where s.active = 1 and not exists 
+            (select 1 from whs_slot_allocation as a
+                  where a.slot_code = s.code and a.closed_at is null  )) as empty_slot_count,
+            x.total_early as totalEarlyPoReceipt, x.total_due_week as totalReceiptNext7Days
+        from ( select
+                sum(case when n1.sheet_date <= dateadd(day, -7, o.del_date) then 1 else 0 end) as total_early,
+                sum(case when o.del_date >= cast(getdate() as date) and o.del_date <  dateadd(day, 7, cast(getdate() as date)) then 1 else 0 end) as total_due_week
+            from pur_notice2 n with (nolock)
+            inner join pur_notice1 n1 with (nolock)  on n1.sheet_no = n.sheet_no
+            inner join pur_order2  o  with (nolock)  on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
+            inner join pur_order1  o1 with (nolock)  on o.sheet_no = o1.sheet_no
+            inner join pur_plan2   p  with (nolock)  on p.sheet_no = o.plan_no and p.sheet_id = o.plan_id
+            inner join pur_plan1   p1 with (nolock)  on p1.sheet_no = p.sheet_no
+            where p.close_sw  = 0 and p1.close_sw = 0  and n1.sheet_date >= dateadd(month, datediff(month, 0, getdate()) - 2, 0)   
+            and n1.sheet_date <  dateadd(month, datediff(month, 0, getdate()) + 1, 0) and o.goods_no like 'm[1-6]%' and n.sheet_no is not null
+        ) as x;
       `)
     return rows
   }

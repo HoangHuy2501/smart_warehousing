@@ -618,20 +618,20 @@ class SlotModel {
     return rows.map((row) => row.slotCode);
   }
   // đếm số kệ trống trong kho
-  async countEmptySlots() {
-    const { rows } = await db.query(`
-      SELECT COUNT(*) AS empty_slot_count
-      FROM dbo.whs_slots AS s
-      WHERE s.active = 1
-        AND NOT EXISTS (
-            SELECT 1
-            FROM dbo.whs_slot_allocation AS a
-            WHERE a.slot_code = s.code
-              AND a.closed_at IS NULL
-        );
-      `)
-    return rows
-  }
+  // async countEmptySlots() {
+  //   const { rows } = await db.query(`
+  //     SELECT COUNT(*) AS empty_slot_count
+  //     FROM dbo.whs_slots AS s
+  //     WHERE s.active = 1
+  //       AND NOT EXISTS (
+  //           SELECT 1
+  //           FROM dbo.whs_slot_allocation AS a
+  //           WHERE a.slot_code = s.code
+  //             AND a.closed_at IS NULL
+  //       );
+  //     `)
+  //   return rows
+  // }
 }
 
 module.exports = new SlotModel();
