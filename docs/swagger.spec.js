@@ -1193,6 +1193,77 @@ function buildSwaggerSpec() {
           },
         },
       },
+      '/api/warehouse/map': {
+        get: {
+          tags: ['Slots'],
+          summary: 'Tổng quan kệ trên bản đồ',
+          description: 'Trả tất cả kệ. lotCount đếm lượt gán đang mở, gồm cả PO chưa có mã lô.',
+          responses: {
+            200: {
+              description: 'Danh sách kết quả.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        code: { type: 'string' },
+                        warehouse: { type: 'string' },
+                        row: { type: 'string' },
+                        floor: { type: 'integer' },
+                        position: { type: 'integer' },
+                        active: { type: 'boolean' },
+                        locked: { type: 'boolean' },
+                        full: { type: 'boolean' },
+                        keeperId: { type: 'string', nullable: true },
+                        keeperName: { type: 'string', nullable: true },
+                        lotCount: { type: 'integer' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            401: ERROR_RESPONSE,
+          },
+        },
+      },
+      '/api/warehouse/slots/{code}/lots': {
+        get: {
+          tags: ['Slots'],
+          summary: 'Chi tiết hàng theo mã kệ',
+          description: 'Chỉ trả lượt gán đang mở. Trả mảng rỗng nếu không có lượt gán khớp mã kệ.',
+          parameters: [{ name: 'code', in: 'path', required: true, schema: { type: 'string' }, example: 'GIF3-A1-01-01' }],
+          responses: {
+            200: {
+              description: 'Danh sách kết quả.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        id: { type: 'string' },
+                        shelfCode: { type: 'string' },
+                        poNumber: { type: 'string', nullable: true },
+                        itemCode: { type: 'string' },
+                        material: { type: 'string', nullable: true },
+                        lotNo: { type: 'string', nullable: true },
+                        unit: { type: 'string', nullable: true },
+                        status: { type: 'string' },
+                        displayQty: { type: 'number', nullable: true, description: 'IN_STOCK dùng qty_in_stock, RETURNED dùng qty_return, các trạng thái còn lại dùng allocated_qty.' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            401: ERROR_RESPONSE,
+          },
+        },
+      },
       '/api/warehouse/slots/search': {
         get: {
           tags: ['Slots'],
