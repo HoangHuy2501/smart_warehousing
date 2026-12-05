@@ -19,7 +19,7 @@ module.exports = function registerSlotsRoutes(router) {
   router.post(
     '/slots',
     requireAuth,
-    requireBodyFields(['warehouse', 'row', 'floor', 'position']),
+    requireBodyFields(['warehouse', 'row']),
     asyncHandler(slotController.createSlot)
   );
 

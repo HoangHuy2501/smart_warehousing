@@ -20,7 +20,9 @@ const { bindActor } = require('../../shared/bind-actor');
 // Xử lý yêu cầu tạo kệ mới.
 const createSlot = async (req, res) => {
   bindActor(req);
-  res.status(201).json(await SlotService.createSlot(req.body));
+  const result = await SlotService.createSlot(req.body);
+  const partial = req.body.mode !== undefined && (result.failed.length || result.pending.length);
+  res.status(partial ? 200 : 201).json(result);
 };
 
 // Gán thủ kho phụ trách kệ.

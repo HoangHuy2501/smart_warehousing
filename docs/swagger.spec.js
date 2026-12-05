@@ -1177,15 +1177,19 @@ function buildSwaggerSpec() {
         },
         post: {
           tags: ['Slots'],
-          summary: 'MANAGER tao ke moi',
-          description: 'Tạo WHS và bas_st_bit cùng transaction. GIF3 ánh xạ kho T8 101, st_bit_no dùng chung mã kệ và st_bit_name cố định Smart-Warehousing. modify_user là ADM nếu mã nhân viên bắt đầu TEST, còn lại dùng mã nhân viên. Kệ T8 có sẵn cùng kho được dùng lại. Mỗi lần ghi bas_st_bit đều ghi sys_oper_log trong cùng transaction với user_no, nội dung SQL chi tiết, GETDATE(), oper_type, smart-warehousing và w_bas_st_bit.',
+          summary: 'MANAGER tạo ô kệ, tầng hoặc dãy',
+          description: 'Có mode thì tạo tối đa 110 ô theo nhóm. Dùng lại requestId với cùng dữ liệu để tiếp tục các ô chưa lưu mà không tạo trùng. Lời gọi cũ không có mode tạo một ô.',
           requestBody: JSON_BODY('#/components/schemas/CreateSlotDto'),
           responses: {
+            200: {
+              description: 'Còn ô lỗi hoặc chưa xử lý.',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/SlotBatchResult' } } },
+            },
             201: {
-              description: 'Ke moi',
-              content: {
-                'application/json': { schema: { $ref: '#/components/schemas/Slot' } },
-              },
+              description: 'Tạo hoàn tất.',
+              content: { 'application/json': { schema: { oneOf: [
+                { $ref: '#/components/schemas/Slot' }, { $ref: '#/components/schemas/SlotBatchResult' },
+              ] } } },
             },
             400: ERROR_RESPONSE,
             403: ERROR_RESPONSE,
@@ -1787,12 +1791,26 @@ function buildSwaggerSpec() {
         },
         CreateSlotDto: {
           type: 'object',
-          required: ['warehouse', 'row', 'floor', 'position'],
+          required: ['warehouse', 'row'],
+          description: 'CELL cần floor và position. FLOOR cần floor và positionCount. ROW tạo tầng 1–4 và cần positionCount. Có mode thì bắt buộc có requestId. Request cũ cần floor và position.',
           properties: {
             warehouse: { type: 'string', example: 'GIF3' },
             row: { type: 'string', example: 'A1' },
-            floor: { type: 'string', example: '02' },
-            position: { type: 'string', example: '03' },
+            mode: { type: 'string', enum: ['CELL', 'FLOOR', 'ROW'] },
+            requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+            floor: { oneOf: [{ type: 'string' }, { type: 'integer' }], example: '02' },
+            position: { oneOf: [{ type: 'string' }, { type: 'integer' }], example: '03' },
+            positionCount: { type: 'integer', minimum: 1, maximum: 99, example: 25 },
+          },
+        },
+        SlotBatchResult: {
+          type: 'object',
+          required: ['createdCount', 'slots', 'failed', 'pending'],
+          properties: {
+            createdCount: { type: 'integer' },
+            slots: { type: 'array', items: { $ref: '#/components/schemas/Slot' } },
+            failed: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, error: { type: 'string' } } } },
+            pending: { type: 'array', items: { type: 'string' } },
           },
         },
         AssignKeeperDto: {
