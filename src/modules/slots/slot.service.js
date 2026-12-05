@@ -23,6 +23,7 @@
 const { err, shared, withTestProfile } = require('../../shared/shared');
 const { toApiSlot } = require('../../shared/mappers');
 const db = require('../../config/db');
+const BatchRequests = require('./slot-create-request.repository');
 const audit = require('../../util/sql-audit');
 const T8Slots = require('./t8-slot.repository');
 const { t8WarehouseNumbers } = require('../../config/warehouse.config');
@@ -96,6 +97,120 @@ async function renameT8Slot(oldSlot, newSlot, actor, query) {
   }
 }
 
+// Ghi dữ liệu kệ và nhật ký WHS/T8 trong cùng transaction.
+async function persistSlot({ code, ...fields }, actor, query) {
+  try {
+    await lockSlot(code, query);
+    if (await SlotRepository.byCode(code, query)) err('code_exists');
+    const slot = await SlotRepository.insert({
+      code, ...fields, keeperId: null, locked: false, full: false, active: true,
+    }, query);
+    await createT8Slot(slot, actor, query);
+    await shared.logActivity({
+      userId: actor.id, userName: actor.name, actionKey: 'actCreateSlot', slotCode: code,
+      detail: audit.insert('whs_slots', {
+        code, warehouse: fields.warehouse, slot_row: fields.row,
+        floor: fields.floor, position: fields.position,
+        keeper_emp_no: null, locked: false, is_full: false, active: true,
+      }),
+    }, query);
+
+    return toApiSlot(slot);
+  } catch (error) {
+    if ([2601, 2627].includes(error.number) || error.code === '23505') err('code_exists');
+    throw error;
+  }
+}
+
+// Chuẩn hóa số tầng và vị trí cho mã kệ hai chữ số.
+function slotNumber(value) {
+  if (!['string', 'number'].includes(typeof value) || !/^\d{1,2}$/.test(String(value)) || Number(value) < 1) {
+    err('slot_invalid');
+  }
+  return Number(value);
+}
+
+// Sinh các ô theo chế độ tạo và kiểm tra giới hạn trước khi ghi.
+function batchSlots(dto) {
+  const { mode, warehouse, row } = dto;
+  if (!['CELL', 'FLOOR', 'ROW'].includes(mode)) err('slot_invalid');
+  const count = mode === 'CELL' ? 1 : slotNumber(dto.positionCount);
+  const floors = mode === 'ROW' ? [1, 2, 3, 4] : [slotNumber(dto.floor)];
+  if (floors.length * count > 110) err('slot_batch_limit');
+  const positions = mode === 'CELL' ? [slotNumber(dto.position)] : Array.from({ length: count }, (_, i) => i + 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  return floors.flatMap((floor) => positions.map((position) =>
+    slotFields({ warehouse, row, floor: pad(floor), position: pad(position) })));
+}
+
+// Phân biệt lỗi kết nối để dừng cả lượt, và lỗi riêng để thử theo từng ô.
+function isConnectionError(error) {
+  return error.name === 'ConnectionError' ||
+    ['ETIMEOUT', 'ESOCKET', 'ECONNCLOSED', 'ENOTOPEN', 'ECONNRESET', 'ELOGIN', 'ECANCEL'].includes(error.code);
+}
+
+// Tạo theo nhóm, lưu kết quả đã commit và cô lập lỗi theo ô.
+async function createSlotBatch(dto, actor) {
+  const requestId = typeof dto.requestId === 'string' ? dto.requestId.trim() : '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(requestId)) err('slot_request_id_invalid');
+  const slots = batchSlots(dto);
+  warehouseNumber(slots[0]);
+  const signature = JSON.stringify(slots.map(({ code }) => code));
+  const saved = await db.withTransaction(async (query) => {
+    const request = await BatchRequests.find(actor.id, requestId, query);
+    if (!request) {
+      await BatchRequests.insert(actor.id, requestId, signature, query);
+      return [];
+    }
+    if (request.signature !== signature) err('slot_request_conflict', 409);
+    return JSON.parse(request.createdSlots);
+  });
+  const created = new Map(saved.map((slot) => [slot.code, slot]));
+  const failures = [];
+
+  // Ghi checkpoint cùng transaction với nhóm ô, kể cả khi phản hồi bị mất.
+  async function createGroup(group) {
+    const committed = await db.withTransaction(async (query) => {
+      const request = await BatchRequests.find(actor.id, requestId, query);
+      const prior = JSON.parse(request.createdSlots);
+      const done = new Set(prior.map((slot) => slot.code));
+      const added = [];
+      for (const slot of group) {
+        if (!done.has(slot.code)) added.push(await persistSlot(slot, actor, query));
+      }
+      if (added.length) await BatchRequests.save(actor.id, requestId, [...prior, ...added], query);
+      return [...prior, ...added];
+    });
+    for (const slot of committed) created.set(slot.code, slot);
+  }
+
+  let interrupted = false;
+  for (let i = 0; i < slots.length; i += 20) {
+    const group = slots.slice(i, i + 20).filter(({ code }) => !created.has(code));
+    if (!group.length) continue;
+    try {
+      await createGroup(group);
+    } catch (error) {
+      if (isConnectionError(error)) { interrupted = true; break; }
+      for (const slot of group) {
+        try {
+          await createGroup([slot]);
+        } catch (error) {
+          if (isConnectionError(error)) { interrupted = true; break; }
+          failures.push({ code: slot.code, error: error.httpStatus ? error.message : 'slot_create_failed' });
+        }
+      }
+      if (interrupted) break;
+    }
+  }
+  const failed = failures.filter(({ code }) => !created.has(code));
+  const failedCodes = new Set(failed.map(({ code }) => code));
+  return {
+    createdCount: created.size, slots: slots.filter(({ code }) => created.has(code)).map(({ code }) => created.get(code)),
+    failed, pending: slots.map(({ code }) => code).filter((code) => !created.has(code) && !failedCodes.has(code)),
+  };
+}
+
 class SlotServices {
   /**
    * Tạo kệ mới — chỉ MANAGER. Lỗi code_exists nếu mã kệ đã tồn tại.
@@ -105,31 +220,9 @@ class SlotServices {
   async createSlot(dto) {
     const actor = await shared.getActor(dto.actorId);
     if (actor.role !== 'MANAGER') err('no_permission', 403);
-    const { code, ...fields } = slotFields(dto);
-
-    try {
-      const inserted = await db.withTransaction(async (query) => {
-        await lockSlot(code, query);
-        if (await SlotRepository.byCode(code, query)) err('code_exists');
-        const slot = await SlotRepository.insert({
-          code, ...fields, keeperId: null, locked: false, full: false, active: true,
-        }, query);
-        await createT8Slot(slot, actor, query);
-        await shared.logActivity({
-          userId: actor.id, userName: actor.name, actionKey: 'actCreateSlot', slotCode: code,
-          detail: audit.insert('whs_slots', {
-            code, warehouse: fields.warehouse, slot_row: fields.row,
-            floor: fields.floor, position: fields.position,
-            keeper_emp_no: null, locked: false, is_full: false, active: true,
-          }),
-        }, query);
-        return slot;
-      });
-      return toApiSlot(inserted);
-    } catch (error) {
-      if ([2601, 2627].includes(error.number) || error.code === '23505') err('code_exists');
-      throw error;
-    }
+    if (dto.mode !== undefined) return createSlotBatch(dto, actor);
+    const fields = slotFields(dto);
+    return db.withTransaction((query) => persistSlot(fields, actor, query));
   }
 
   /**
