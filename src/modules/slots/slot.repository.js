@@ -617,21 +617,47 @@ class SlotModel {
     const { rows } = await db.query(toDialect(sql), params);
     return rows.map((row) => row.slotCode);
   }
-  // đếm số kệ trống trong kho
-  // async countEmptySlots() {
-  //   const { rows } = await db.query(`
-  //     SELECT COUNT(*) AS empty_slot_count
-  //     FROM dbo.whs_slots AS s
-  //     WHERE s.active = 1
-  //       AND NOT EXISTS (
-  //           SELECT 1
-  //           FROM dbo.whs_slot_allocation AS a
-  //           WHERE a.slot_code = s.code
-  //             AND a.closed_at IS NULL
-  //       );
-  //     `)
-  //   return rows
-  // }
+  //danh sách kệ theo warehouse, row, floor, position, status, keeper, limit, offset
+  async listWarehouseSlots() {
+    const { rows } = await db.query(`
+      SELECT  s.code, s.warehouse, s.slot_row AS [row], CAST(s.floor AS int) AS [floor],
+          CAST(s.position AS int) AS [position],  CAST(s.active AS bit) AS [active],
+          CAST(s.locked AS bit) AS [locked], CAST(s.is_full AS bit) AS [full],
+          s.keeper_emp_no AS [keeperId],  e.emp_name AS [keeperName], ISNULL(a.lot_count, 0) AS [lotCount]
+      FROM dbo.whs_slots AS s
+      LEFT JOIN dbo.bas_emp AS e ON e.emp_no = s.keeper_emp_no
+      LEFT JOIN (
+          SELECT   slot_code,  COUNT(*) AS lot_count
+          FROM dbo.whs_slot_allocation
+          WHERE closed_at IS NULL
+          GROUP BY slot_code
+      ) AS a  ON a.slot_code = s.code
+      ORDER BY s.warehouse, s.slot_row, [floor],[position], s.code;
+      `)
+    return rows
+  }
+  // lấy chi tiết kệ theo code
+  async getSlotDetails(code) {
+    const { rows } = await db.request()
+      .input("code", sql.NVarChar, code)
+      .query(`
+        SELECT a.id AS [id], a.slot_code AS [shelfCode], o.sheet_no AS [poNumber], a.goods_no AS [itemCode],
+          g.goods_name AS [material], a.lot_no AS [lotNo],o.unit_no AS [unit],a.status AS [status],
+          CASE WHEN a.status = 'IN_STOCK' THEN a.qty_in_stock
+              WHEN a.status = 'RETURNED' THEN a.qty_return
+              ELSE a.allocated_qty
+          END   AS [displayQty]
+      FROM dbo.whs_slot_allocation AS a
+      LEFT JOIN dbo.pur_order2 AS o
+          ON o.id = a.po_id
+      LEFT JOIN dbo.bas_goods AS g
+          ON g.goods_no = a.goods_no
+      WHERE a.slot_code = @code
+        AND a.closed_at IS NULL
+      ORDER BY a.allocated_at DESC, a.id DESC;
+      `)
+    return rows
+  }
 }
 
 module.exports = new SlotModel();

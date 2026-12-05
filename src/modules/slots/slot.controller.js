@@ -44,4 +44,16 @@ const logQrPrint = async (req, res) => {
   res.status(201).json({ ok: true });
 };
 
-module.exports = { createSlot, assignKeeper, updateSlot, logQrPrint };
+// lấy danh sách kệ theo warehouse, row, floor, position, status, keeper, limit, offset
+const listSlots = async (req, res) => {
+  bindActor(req);
+  const result = await SlotService.listSlots();
+  res.json(result);
+};
+// lấy chi tiết kệ theo code
+const getSlotDetails = async (req, res) => {
+  bindActor(req);
+  const result = await SlotService.getSlotDetails(req.params.code);
+  res.json(result);
+};
+module.exports = { createSlot, assignKeeper, updateSlot, logQrPrint, listSlots, getSlotDetails };

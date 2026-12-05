@@ -269,6 +269,18 @@ class SlotServices {
       });
     }
   }
+  // Lấy danh sách kệ theo warehouse, row, floor, position, status, keeper, limit, offset
+  async listSlots() {
+    return await SlotRepository.listWarehouseSlots();
+  }
+  // Lấy chi tiết kệ theo code
+  async getSlotDetails(code) {
+    const slot = await SlotRepository.getSlotDetails(code);
+    if (!slot) {
+      slot = null;
+    };
+    return slot;
+  }
 }
 
 module.exports = new SlotServices();
