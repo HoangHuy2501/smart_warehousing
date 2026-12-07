@@ -434,7 +434,12 @@ class LotServices {
         const movable = isStock || isReturned || fresh.status === 'WAITING_STOCK'
           ? stock + returned : fresh.allocatedQty;
         if (qty > movable + 1e-9) err('qty_exceed');
+        const kind = dto.quantityKind;
+        if (kind !== undefined && !['STOCK', 'RETURN'].includes(kind)) err('move_quantity_kind_invalid');
+        const available = kind === 'STOCK' ? stock : kind === 'RETURN' ? returned : movable;
+        if (qty > available + 1e-9) err('qty_exceed');
         const whole = Math.abs(qty - movable) <= 1e-9;
+        if (!whole && stock > 0 && returned > 0 && !kind) err('move_quantity_kind_required');
         let targetAllocationId = lot.id;
 
         if (whole) {
@@ -444,20 +449,21 @@ class LotServices {
         } else {
           targetAllocationId = genId('lot');
           const receipts = await ReceiptRepository.findByAllocationId(lot.id, txQuery);
-          if (receipts.length > 1 || (stock > 0 && returned > 0) || Number(fresh.qtyAod ?? 0) > 0) {
+          if (Number(fresh.qtyAod ?? 0) > 0 || receipts.some((r) => Number(r.qtyAod ?? 0) > 0)) {
             err('move_split_ambiguous', 409);
           }
-          const receipt = receipts[0];
-          if (receipt) {
-            await ReceiptSyncRepository.acquireNoticeLock(receipt.noticeDetailId, txQuery);
-            if (qty >= Number(receipt.receivedQty) - 1e-9) err('move_split_ambiguous', 409);
-          }
-          const reserve = outboundEnabled && isStock
+          const moveBucket = kind ?? (stock > 0 ? 'STOCK' : returned > 0 ? 'RETURN' : 'ALLOCATED');
+          const reserve = outboundEnabled && isStock && moveBucket === 'STOCK'
             ? await OutboundRepository.reservedForAllocation(lot.id, txQuery) : 0;
-          if (isStock && qty > stock - reserve + 1e-9) err('move_qty_reserved', 409);
+          if (isStock && moveBucket === 'STOCK' && qty > stock - reserve + 1e-9) err('move_qty_reserved', 409);
 
-          const movedStock = fresh.qtyInStock == null ? null : (isReturned ? 0 : stock > 0 ? qty : 0);
-          const movedReturn = fresh.qtyReturn == null ? null : (returned > 0 ? qty : 0);
+          const movedStock = fresh.qtyInStock == null ? null : moveBucket === 'STOCK' ? qty : 0;
+          const movedReturn = fresh.qtyReturn == null ? null : moveBucket === 'RETURN' ? qty : 0;
+          const pending = Math.max(0, Number(fresh.allocatedQty) -
+            receipts.reduce((sum, receipt) => sum + Number(receipt.receivedQty), 0));
+          let remaining = qty;
+          const noticeIds = [...new Set(receipts.map((receipt) => receipt.noticeDetailId))].sort((a, b) => a - b);
+          for (const noticeId of noticeIds) await ReceiptSyncRepository.acquireNoticeLock(noticeId, txQuery);
           const created = await LotRepository.insertAllocation({
             id: targetAllocationId,
             po_id: fresh.poId,
@@ -480,39 +486,46 @@ class LotServices {
           }, txQuery, { light: true });
           if (!created) err('not_found', 404);
 
-          if (receipt) {
-            const receiptStock = receipt.qtyInStock == null ? null : (Number(receipt.qtyInStock) > 0 ? qty : 0);
-            const receiptReturn = receipt.qtyReturn == null ? null : (Number(receipt.qtyReturn) > 0 ? qty : 0);
-            if (Number(receiptStock) > Number(receipt.qtyInStock) ||
-                Number(receiptReturn) > Number(receipt.qtyReturn) || Number(receipt.qtyAod ?? 0) > 0 ||
-                (Number(receiptStock) > 0 && Number(receiptReturn) > 0)) err('move_split_ambiguous', 409);
+          for (const receipt of receipts) {
+            if (remaining <= 1e-9) break;
+            const received = Number(receipt.receivedQty);
+            const receiptStock = Number(receipt.qtyInStock ?? 0);
+            const receiptReturn = Number(receipt.qtyReturn ?? 0);
+            const capacity = moveBucket === 'STOCK' ? receiptStock : moveBucket === 'RETURN' ? receiptReturn :
+              Math.max(0, received - receiptStock - receiptReturn);
+            const quantity = Math.min(remaining, capacity, received);
+            if (quantity <= 1e-9) continue;
 
-            const updatedReceipt = await ReceiptRepository.updateReceipt(receipt.id, {
-              received_qty: Number(receipt.receivedQty) - qty,
-              qty_in_stock: receiptStock == null ? null : Number(receipt.qtyInStock) - receiptStock,
-              qty_return: receiptReturn == null ? null : Number(receipt.qtyReturn) - receiptReturn,
-              updated_at: now,
-            }, txQuery);
-            if (!updatedReceipt) err('not_found', 404);
-            const splitReceipt = await ReceiptRepository.insertReceipt({
-              id: genId('rc'),
-              allocation_id: targetAllocationId,
-              notice_detail_id: receipt.noticeDetailId,
-              received_qty: qty,
-              lot_no: receipt.lotNo,
-              iqc_decision: receipt.iqcDecision,
-              qty_in_stock: receiptStock,
-              qty_return: receiptReturn,
-              qty_aod: receipt.qtyAod,
-              has_warning: receipt.hasWarning,
-              qc_date: receipt.qcDate,
-              confirmed_at: receipt.confirmedAt,
-              updated_at: now,
-            }, txQuery);
-            if (!splitReceipt) err('not_found', 404);
-          } else if (fresh.status === 'WAITING_IQC') {
-            resyncTargetId = targetAllocationId;
+            if (Math.abs(quantity - received) <= 1e-9) {
+              const updated = await ReceiptRepository.updateReceipt(receipt.id, {
+                allocation_id: targetAllocationId, updated_at: now,
+              }, txQuery);
+              if (!updated) err('not_found', 404);
+            } else {
+              const splitStock = receipt.qtyInStock == null ? null : moveBucket === 'STOCK' ? quantity : 0;
+              const splitReturn = receipt.qtyReturn == null ? null : moveBucket === 'RETURN' ? quantity : 0;
+              const updated = await ReceiptRepository.updateReceipt(receipt.id, {
+                received_qty: received - quantity,
+                qty_in_stock: splitStock == null ? null : receiptStock - splitStock,
+                qty_return: splitReturn == null ? null : receiptReturn - splitReturn,
+                updated_at: now,
+              }, txQuery);
+              if (!updated) err('not_found', 404);
+              const split = await ReceiptRepository.insertReceipt({
+                id: genId('rc'), allocation_id: targetAllocationId, notice_detail_id: receipt.noticeDetailId,
+                received_qty: quantity, lot_no: receipt.lotNo, iqc_decision: receipt.iqcDecision,
+                qty_in_stock: splitStock, qty_return: splitReturn, qty_aod: receipt.qtyAod,
+                has_warning: receipt.hasWarning, qc_date: receipt.qcDate, confirmed_at: receipt.confirmedAt,
+                updated_at: now,
+              }, txQuery);
+              if (!split) err('not_found', 404);
+            }
+            remaining -= quantity;
           }
+          if (remaining > 1e-9 && receipts.length && (moveBucket !== 'ALLOCATED' || remaining > pending + 1e-9)) {
+            err('move_split_ambiguous', 409);
+          }
+          if (remaining > 1e-9 && fresh.status === 'WAITING_IQC') resyncTargetId = targetAllocationId;
 
           if (!await LotRepository.decreaseAllocationQty(lot.id, qty, txQuery)) err('qty_exceed');
           if (!await LotRepository.updateAllocationLight(lot.id, {
