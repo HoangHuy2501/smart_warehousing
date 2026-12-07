@@ -152,7 +152,7 @@ class MaterialModel {
   async listMaterials(search) {
     const searchPattern = search ? `%${search}%` : null;
     const sql = `
-    SELECT
+    SELECT ${searchPattern ? '' : 'TOP (100)'}
       gt.goods_type AS [goodsType],
       gt.goods_type_desc AS [goodsTypeDesc],
       a.keeper_emp_no AS [keeperEmpNo],
@@ -164,14 +164,10 @@ class MaterialModel {
       ON a.goods_type = gt.goods_type AND a.ended_at IS NULL
     LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
     WHERE ${ELIGIBLE_TYPE_SQL} and gt.modify_user <>'ADM'
-      AND (
-        CAST(? AS NVARCHAR(200)) IS NULL
-        OR gt.goods_type LIKE ?
-        OR gt.goods_type_desc LIKE ?
-      )
+    ${searchPattern ? 'AND gt.goods_type_desc LIKE ?' : ''}
     ORDER BY gt.goods_type;
     `;
-    const { rows } = await db.query(toDialect(sql), [searchPattern, searchPattern, searchPattern]);
+    const { rows } = await db.query(toDialect(sql), searchPattern ? [searchPattern] : []);
     return rows;
   }
 

@@ -1554,13 +1554,13 @@ function buildSwaggerSpec() {
         get: {
           tags: ['Materials'],
           summary: 'Danh sách loại NPL và thủ kho phụ trách',
-          description: 'Trả toàn bộ loại NPL phù hợp theo mã hoặc tên loại, sắp theo mã loại.',
+          description: 'Mặc định trả tối đa 100 loại NPL. Khi có từ khóa, trả các loại có tên chứa từ khóa. Sắp theo mã loại.',
           parameters: [
-            { name: 'search', in: 'query', schema: { type: 'string' }, description: 'Từ khóa tìm theo mã hoặc tên loại NPL.' },
+            { name: 'search', in: 'query', schema: { type: 'string' }, description: 'Tìm theo một phần tên loại NPL.' },
           ],
           responses: {
             200: {
-              description: 'Danh sách đầy đủ và tổng số loại khớp.',
+              description: 'Danh sách và số dòng trả về.',
               content: {
                 'application/json': { schema: { $ref: '#/components/schemas/MaterialList' } },
               },
