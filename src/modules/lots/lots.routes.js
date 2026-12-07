@@ -11,6 +11,9 @@ const { limitSqlReads } = require('../../middleware/sql-load.middleware');
 module.exports = function registerLotsRoutes(router) {
   router.get('/lots', requireAuth, limitSqlReads(overviewController.listLots));
 
+  // lấy danh sách kệ để gán lô hàng vào kệ
+  router.get('/lots/slots', requireAuth, asyncHandler(lotController.listSlotsForLot));
+
   router.post(
     '/assign',
     requireAuth,

@@ -59,6 +59,8 @@ const LotRepository = require('./lot.repository');
 const SlotRepository = require('../slots/slot.repository');
 /** @type {import('../po/po.repository').PoModel} */
 const PoRepository = require('../po/po.repository');
+/** @type {import('../materials/material.repository').MaterialModel} */
+const MaterialRepository = require('../materials/material.repository');
 /** @type {import('./receipt.repository').ReceiptModel} */
 const ReceiptRepository = require('./receipt.repository');
 /** @type {import('../t8/t8.repository').T8Model} */
@@ -793,6 +795,12 @@ class LotServices {
         releasedQty: Number(releasedQty.toFixed(3)),
       };
     });
+  }
+  // lấy danh sách kệ để gán theo goods_type (FE gọi để hiển thị danh sách kệ có thể gán cho PO)
+  async listSlotsForLot(actorId) {
+    // lấy danh sách goods_type theo role của user
+    const goodsTypes = await MaterialRepository.activeByKeeper(actorId);
+
   }
 }
 

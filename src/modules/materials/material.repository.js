@@ -259,7 +259,8 @@ class MaterialModel {
       gt.goods_type_desc AS [goodsTypeDesc],
       a.keeper_emp_no AS [keeperEmpNo],
       e.emp_name AS [keeperName],
-      a.assigned_at AS [assignedAt]
+      a.assigned_at AS [assignedAt],
+      a.slot_row AS [slotRow]
     FROM whs_keeper_material_assignment a
     JOIN bas_goods_type gt ON gt.goods_type = a.goods_type
     LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
