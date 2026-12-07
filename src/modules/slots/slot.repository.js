@@ -652,11 +652,12 @@ class SlotModel {
         a.goods_type AS [goodsType]
       FROM dbo.whs_keeper_material_assignment AS a
       INNER JOIN dbo.whs_slots AS s ON s.slot_row = a.slot_row AND s.warehouse = 'GIF3'
-      WHERE a.keeper_emp_no = ? AND a.ended_at IS NULL
+      WHERE a.ended_at IS NULL
+        AND (CAST(? AS varchar(20)) IS NULL OR a.keeper_emp_no = ?)
         AND (? IS NULL OR a.goods_type = ?)
         AND s.active = 1 AND s.locked = 0
       ORDER BY a.goods_type, s.slot_row, s.floor, s.position, s.code;
-    `, [empNo, goodsType, goodsType]);
+    `, [empNo, empNo, goodsType, goodsType]);
     return rows;
   }
 
