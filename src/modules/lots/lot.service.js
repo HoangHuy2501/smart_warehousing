@@ -797,7 +797,8 @@ class LotServices {
   // Lấy ô kệ theo dãy NPL đang phân công cho người đăng nhập.
   async listSlotsForLot(actor, goodsType) {
     if (goodsType !== undefined && typeof goodsType !== 'string') err('goods_type_invalid');
-    const slots = await SlotRepository.listForMaterialAssignment(actor.id, goodsType?.trim() || null);
+    const keeperEmpNo = actor.role === 'MANAGER' ? null : actor.id;
+    const slots = await SlotRepository.listForMaterialAssignment(keeperEmpNo, goodsType?.trim() || null);
     return slots.filter((slot) => shared.canAccessSlot(actor, slot));
   }
 }
