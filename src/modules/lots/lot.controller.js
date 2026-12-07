@@ -43,8 +43,7 @@ const undoLot = async (req, res) => {
 
 // Lấy danh sách kệ để gán lô hàng vào kệ.
 const listSlotsForLot = async (req, res) => {
-  bindActor(req);
-  const result = await LotService.listSlotsForLot(req.body.actorId);
+  const result = await LotService.listSlotsForLot(req.actor, req.query.goodsType);
   res.json(result);
 };
 module.exports = { assignShelf, injectDecision, moveLot, undoLot, listSlotsForLot };
