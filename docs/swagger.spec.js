@@ -1025,7 +1025,7 @@ function buildSwaggerSpec() {
           tags: ['Lots'],
           summary: 'Danh sách ô kệ theo phân công loại NPL',
           description:
-            'Chủ quản tra theo dãy đã đăng ký của loại NPL trên mọi phân công còn hiệu lực. Thủ kho chỉ tra theo phân công của mình. API trả các ô đang hoạt động, không bị khóa và có quyền truy cập tại GIF3. Nếu không có kết quả phù hợp, API trả mảng rỗng.',
+            'Chủ quản và thủ kho tra các ô đang hoạt động, không bị khóa tại dãy GIF3 của loại NPL theo phân công còn hiệu lực. Nếu không có kết quả phù hợp, API trả mảng rỗng.',
           parameters: [{
             name: 'goodsType',
             in: 'query',
