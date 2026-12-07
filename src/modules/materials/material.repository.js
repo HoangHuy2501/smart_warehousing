@@ -69,7 +69,6 @@ const ELIGIBLE_NPL_SQL = `(
       g.goods_no LIKE 'M1%' OR g.goods_no LIKE 'M2%'
       OR g.goods_no LIKE 'M3%' OR g.goods_no LIKE 'M4%'
       OR g.goods_no LIKE 'M5%' OR g.goods_no LIKE 'M6%'
-      OR g.goods_no LIKE 'A2%'
     )`;
 
 // Loại đủ điều kiện khi có ít nhất một mã NPL thuộc nhóm được phép.
@@ -164,7 +163,7 @@ class MaterialModel {
     LEFT JOIN whs_keeper_material_assignment a
       ON a.goods_type = gt.goods_type AND a.ended_at IS NULL
     LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
-    WHERE ${ELIGIBLE_TYPE_SQL}
+    WHERE ${ELIGIBLE_TYPE_SQL} and gt.modify_user <>'ADM'
       AND (
         CAST(? AS NVARCHAR(200)) IS NULL
         OR gt.goods_type LIKE ?
