@@ -610,8 +610,9 @@ class PoModel {
       base as (
           select o.sheet_no as po_no,
                 DATEADD(MONTH, DATEDIFF(MONTH, 0, n1.sheet_date), 0) as m,
-                case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7
-                      then 1 else 0 end as is_early
+                case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7 then N'Soon'
+                    when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) > 0   then N'Late'
+                    else N'Normal' end as is_early
           from pur_notice2 n with (nolock)
           inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no
           inner join pur_order2 o with (nolock) on n.pur_no = o.sheet_no and n.pur_id = o.sheet_id
@@ -628,7 +629,8 @@ class PoModel {
       ),
       agg as (
           select m,
-                count(distinct case when is_early = 1 then po_no end) as po_nhap_som,
+                count(distinct case when is_early = 'Soon' then po_no end) as po_nhap_som,
+                count(distinct case when is_early = 'Late' then po_no end) as po_late,
                 count(distinct po_no)                                 as total_po_receipt
           from base
           group by m
@@ -636,6 +638,7 @@ class PoModel {
       select YEAR(mo.m) AS rcv_year,
               cast(MONTH(mo.m) as nvarchar(2)) as rcv_month,
             isnull(a.po_nhap_som, 0)      as total_po_qty,       -- cột xanh
+            isnull(a.po_late, 0)         as total_po_late_qty,  -- cột đỏ
             isnull(a.total_po_receipt, 0) as total_temp_rcv_qty   -- cột trắng
       from months mo
       left join agg a on a.m = mo.m
@@ -651,8 +654,9 @@ class PoModel {
       select n.id as notice_detail_id, n.def02 as [Style], gt.goods_type_desc as [Mat Type],o.sheet_id,
             o.goods_no as [Mat No.], g.goods_name as [Mat Name],p.req_date  as [PMC Req Date],
             o.del_date as [Supply Date],n1.sheet_date as [Temp Rcv Date],
-            case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7
-                  then o.sheet_no else N'' end as [PO Soon Receive],
+            case when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) <= -7 then N'Soon'
+                when datediff(day, o.del_date, isnull(n1.sheet_date, getdate())) > 0   then N'Late'
+                else N'Normal' end as [PO Soon Receive],
             datediff(day, p.req_date, n1.sheet_date) as [GAP Days (with PMC Date)]
       from pur_notice2 n with (nolock)
       inner join pur_notice1 n1 with (nolock) on n1.sheet_no = n.sheet_no

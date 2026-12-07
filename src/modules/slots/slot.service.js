@@ -107,7 +107,7 @@ async function persistSlot({ code, ...fields }, actor, query, skipExisting = fal
     const slot = await SlotRepository.insert({
       code, ...fields, keeperId: null, locked: false, full: false, active: true,
     }, query);
-    await createT8Slot(slot, actor, query);
+    //await createT8Slot(slot, actor, query);
     await shared.logActivity({
       userId: actor.id, userName: actor.name, actionKey: 'actCreateSlot', slotCode: code,
       detail: audit.insert('whs_slots', {
