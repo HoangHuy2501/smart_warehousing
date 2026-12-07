@@ -31,10 +31,10 @@ const assignMaterialKeeper = async (req, res) => {
 
 // Trả lịch sử phân công của nguyên liệu.
 const materialHistory = async (req, res) => {
-  res.json(await MaterialService.materialHistory(req.params.goodsNo));
+  res.json(await MaterialService.materialHistory(req.params.goodsType));
 };
 
-// REMOVE NPL: ket thuc phan cong active cua (goodsNo, keeperEmpNo) —
+// REMOVE NPL: ket thuc phan cong active cua (goodsType, keeperEmpNo) —
 // chi set ended_at, khong DELETE history.
 const endMaterialAssignment = async (req, res) => {
   res.status(201).json(

@@ -287,8 +287,8 @@ const ACTIVITY_PAGE_SCHEMA = {
 const MATERIAL_SCHEMA = {
   type: 'object',
   properties: {
-    goodsNo: { type: 'string', example: 'ITEM-SPCC' },
-    goodsName: { type: 'string', example: 'Thép tấm SPCC' },
+    goodsType: { type: 'string', example: 'M1' },
+    goodsTypeDesc: { type: 'string', example: 'Vải' },
     keeperEmpNo: { type: 'string', nullable: true, example: 'TEST-KPR' },
     keeperName: { type: 'string', nullable: true, example: 'Thủ kho Test' },
     assignedAt: { type: 'string', format: 'date-time', nullable: true },
@@ -1596,7 +1596,7 @@ function buildSwaggerSpec() {
           tags: ['Materials'],
           summary: 'Gán / đổi thủ kho phụ trách NPL (chỉ MANAGER)',
           description:
-            'Validate goodsNo tồn tại t8_bas_goods (400 goods_not_found); ' +
+            'Validate goodsType tồn tại trong bas_goods_type (400 goods_type_not_found); ' +
             'keeperEmpNo là KEEPER còn hoạt động (400 invalid_keeper). ' +
             'Cập nhật phân công hiện tại hoặc thêm dòng đầu tiên. Ghi nhật ký vào whs_activity trong cùng transaction. Trả ' +
             '{ material } full shape.',
@@ -1620,20 +1620,33 @@ function buildSwaggerSpec() {
           },
         },
       },
-      '/api/warehouse/materials/{goodsNo}/history': {
+      '/api/warehouse/materials/end-assignment': {
+        post: {
+          tags: ['Materials'],
+          summary: 'Bỏ phân công thủ kho theo loại NPL (chỉ MANAGER)',
+          requestBody: JSON_BODY('#/components/schemas/EndMaterialAssignmentDto'),
+          responses: {
+            201: { description: 'Đã bỏ phân công. Trả đối tượng material với isAssigned bằng false.' },
+            400: ERROR_RESPONSE,
+            403: ERROR_RESPONSE,
+            404: ERROR_RESPONSE,
+          },
+        },
+      },
+      '/api/warehouse/materials/{goodsType}/history': {
         get: {
           tags: ['Materials'],
           summary: 'Lịch sử phân công của 1 NPL (chỉ MANAGER)',
           description:
             'Sắp theo assignedAt giảm dần. Dòng hiện tại có endedAt = null. Đọc thay đổi mới từ whs_activity và giữ lịch sử cũ. ' +
-            'goodsNo không tồn tại t8_bas_goods -> 404 goods_not_found.',
+            'goodsType không tồn tại trong bas_goods_type -> 404 goods_type_not_found.',
           parameters: [
             {
-              name: 'goodsNo',
+              name: 'goodsType',
               in: 'path',
               required: true,
               schema: { type: 'string' },
-              description: 'Mã NPL (t8_bas_goods.goods_no)',
+              description: 'Mã loại NPL (bas_goods_type.goods_type)',
             },
           ],
           responses: {
@@ -1714,15 +1727,21 @@ function buildSwaggerSpec() {
         Material: MATERIAL_SCHEMA,
         MaterialHistoryEntry: MATERIAL_HISTORY_SCHEMA,
         MaterialPage: MATERIAL_PAGE_SCHEMA,
+        EndMaterialAssignmentDto: {
+          type: 'object',
+          required: ['goodsType', 'keeperEmpNo'],
+          properties: { goodsType: { type: 'string' }, keeperEmpNo: { type: 'string' } },
+        },
         AssignMaterialKeeperDto: {
           type: 'object',
-          required: ['goodsNo', 'keeperEmpNo'],
+          required: ['goodsType', 'keeperEmpNo'],
           properties: {
-            goodsNo: {
+            goodsType: {
               type: 'string',
-              example: 'ITEM-SPCC',
-              description: 'Mã NPL (t8_bas_goods.goods_no) — phải tồn tại',
+              example: 'M1',
+              description: 'Mã loại NPL tồn tại trong bas_goods_type.',
             },
+            note: { type: 'string', maxLength: 200, description: 'Ghi chú phân công.' },
             keeperEmpNo: {
               type: 'string',
               example: 'TEST-KPR',

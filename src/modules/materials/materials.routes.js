@@ -18,7 +18,7 @@ module.exports = function registerMaterialsRoutes(router) {
     '/materials/assign-keeper',
     requireAuth,
     requireManager,
-    requireBodyFields(['goodsNo', 'keeperEmpNo']),
+    requireBodyFields(['goodsType', 'keeperEmpNo']),
     asyncHandler(materialController.assignMaterialKeeper)
   );
 
@@ -26,12 +26,12 @@ module.exports = function registerMaterialsRoutes(router) {
     '/materials/end-assignment',
     requireAuth,
     requireManager,
-    requireBodyFields(['goodsNo', 'keeperEmpNo']),
+    requireBodyFields(['goodsType', 'keeperEmpNo']),
     asyncHandler(materialController.endMaterialAssignment)
   );
 
   router.get(
-    '/materials/:goodsNo/history',
+    '/materials/:goodsType/history',
     requireAuth,
     requireManager,
     asyncHandler(materialController.materialHistory)

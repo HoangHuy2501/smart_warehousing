@@ -52,7 +52,8 @@ function outboundRecipientPredicate(employeeSql, roleSql) {
     s.keeper_emp_no = ${employeeSql}
     OR EXISTS (
       SELECT 1 FROM ${TABLES.keeperMaterialAssignment} ma
-      WHERE ma.goods_no = l.goods_no AND ma.keeper_emp_no = ${employeeSql}
+      JOIN ${TABLES.goods} g ON g.goods_type = ma.goods_type AND g.goods_no = l.goods_no
+      WHERE ma.keeper_emp_no = ${employeeSql}
         AND ma.ended_at IS NULL
     )
   )`;
