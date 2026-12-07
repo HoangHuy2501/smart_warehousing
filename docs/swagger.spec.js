@@ -1792,14 +1792,14 @@ function buildSwaggerSpec() {
         CreateSlotDto: {
           type: 'object',
           required: ['warehouse', 'row'],
-          description: 'CELL cần floor và position. FLOOR cần floor và positionCount. ROW tạo tầng 1–4 và cần positionCount. Có mode thì bắt buộc có requestId. Request cũ cần floor và position.',
+          description: 'CELL cần floor và position. FLOOR cần floor và positionCount. ROW tạo tầng 01–04 và cần positionCount. Form mới gửi floor và position bằng chuỗi hai chữ số, ví dụ 01 và 02. Có mode thì bắt buộc có requestId. Request cũ cần floor và position.',
           properties: {
             warehouse: { type: 'string', example: 'GIF3' },
             row: { type: 'string', example: 'A1' },
             mode: { type: 'string', enum: ['CELL', 'FLOOR', 'ROW'] },
-            requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
-            floor: { oneOf: [{ type: 'string' }, { type: 'integer' }], example: '02' },
-            position: { oneOf: [{ type: 'string' }, { type: 'integer' }], example: '03' },
+            requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', example: '41f05d49-ee3a-4ede-b03a-b907977f84d2' },
+            floor: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: 'FE gửi tầng dạng hai chữ số.', example: '01' },
+            position: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: 'FE thêm số 0 trước vị trí một chữ số.', example: '02' },
             positionCount: { type: 'integer', minimum: 1, maximum: 99, example: 25 },
           },
         },
