@@ -29,7 +29,8 @@ const ActivityRepository = require('../modules/activity/activity.repository');
 const { ACCOUNT_AUDIT_ACTIONS } = require('../config/account-audit');
 const ACTIVITY_LOG_KEYS = new Set([
   'actAssign', 'UNDO_ASSIGN', 'OUTBOUND_COMPLETE', 'OUTBOUND_PICK_CONFIRMED',
-  'actCreateSlot', 'actRenameSlot', ...ACCOUNT_AUDIT_ACTIONS,
+  'actCreateSlot', 'actRenameSlot', 'actAssignMaterial', 'actBulkAssignMaterial', 'actRemoveMaterial',
+  ...ACCOUNT_AUDIT_ACTIONS,
 ]);
 
 /** Ném lỗi business — controller/error.middleware sẽ đổi thành { error: { code, ... } }. */

@@ -1598,8 +1598,7 @@ function buildSwaggerSpec() {
           description:
             'Validate goodsNo tồn tại t8_bas_goods (400 goods_not_found); ' +
             'keeperEmpNo là KEEPER còn hoạt động (400 invalid_keeper). ' +
-            'Trong 1 transaction: đóng dòng active cũ (ended_at) + INSERT ' +
-            'dòng mới — mỗi goods luôn chỉ 1 dòng active. Refetch trả ' +
+            'Cập nhật phân công hiện tại hoặc thêm dòng đầu tiên. Ghi nhật ký vào whs_activity trong cùng transaction. Trả ' +
             '{ material } full shape.',
           requestBody: JSON_BODY('#/components/schemas/AssignMaterialKeeperDto'),
           responses: {
@@ -1626,7 +1625,7 @@ function buildSwaggerSpec() {
           tags: ['Materials'],
           summary: 'Lịch sử phân công của 1 NPL (chỉ MANAGER)',
           description:
-            'ORDER BY assigned_at DESC; dòng active có endedAt = null. ' +
+            'Sắp theo assignedAt giảm dần. Dòng hiện tại có endedAt = null. Đọc thay đổi mới từ whs_activity và giữ lịch sử cũ. ' +
             'goodsNo không tồn tại t8_bas_goods -> 404 goods_not_found.',
           parameters: [
             {
