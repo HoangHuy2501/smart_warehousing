@@ -73,6 +73,11 @@ const ELIGIBLE_NPL_SQL = `(
       OR g.goods_no LIKE 'A2%'
     )`;
 
+// Loại đủ điều kiện khi có ít nhất một mã NPL thuộc nhóm được phép.
+const ELIGIBLE_TYPE_SQL = `EXISTS (
+      SELECT 1 FROM bas_goods g WHERE g.goods_type = gt.goods_type AND ${ELIGIBLE_NPL_SQL}
+    )`;
+
 // ==================== PRIVATE: HỖ TRỢ DIALECT ====================
 
 /** Dialect hiện tại có phải PostgreSQL (chỉ dùng cho sandbox test)? */
@@ -150,27 +155,27 @@ class MaterialModel {
     const searchPattern = opts.search ? `%${opts.search}%` : null;
     const sql = `
     SELECT
-      g.goods_no AS [goodsNo],
-      g.goods_name AS [goodsName],
+      gt.goods_type AS [goodsType],
+      gt.goods_type_desc AS [goodsTypeDesc],
       a.keeper_emp_no AS [keeperEmpNo],
       e.emp_name AS [keeperName],
       a.assigned_at AS [assignedAt],
       CAST(CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS BIT) AS [isAssigned]
-    FROM bas_goods g
+    FROM bas_goods_type gt
     LEFT JOIN whs_keeper_material_assignment a
-      ON a.goods_no = g.goods_no AND a.ended_at IS NULL
+      ON a.goods_type = gt.goods_type AND a.ended_at IS NULL
     LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
-    WHERE ${ELIGIBLE_NPL_SQL}
+    WHERE ${ELIGIBLE_TYPE_SQL}
       AND (
         CAST(? AS NVARCHAR(200)) IS NULL
-        OR g.goods_no LIKE ?
-        OR g.goods_name LIKE ?
+        OR gt.goods_type LIKE ?
+        OR gt.goods_type_desc LIKE ?
       )
     `;
     const result = await pagination({
       query: toDialect(sql),
       params: [searchPattern, searchPattern, searchPattern],
-      orderBy: toDialect('[goodsNo]'),
+      orderBy: toDialect('[goodsType]'),
       page: opts.page,
       pageSize: opts.pageSize,
     });
@@ -178,47 +183,17 @@ class MaterialModel {
   }
 
   /**
-   * 1 material đầy đủ theo goods_no — null nếu không có (refetch sau
-   * assign: đọc lại dòng active kèm tên thủ kho).
-   * @param {string} goodsNo mã NPL
-   * @param {Function} [query] bộ query (mặc định db.query) — assignSteps
-   *   truyền txQuery để refetch chạy trong cùng transaction
-   * @returns {Promise<Record<string, unknown> | null>}
-   */
-  async byGoods(goodsNo, query = db.query) {
-    const sql = `
-    -- DECLARE @goodsNo VARCHAR(30) = 'ITEM-SPCC';
-    SELECT
-      g.goods_no AS [goodsNo],
-      g.goods_name AS [goodsName],
-      a.keeper_emp_no AS [keeperEmpNo],
-      e.emp_name AS [keeperName],
-      a.assigned_at AS [assignedAt],
-      CAST(CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS BIT) AS [isAssigned]
-    FROM bas_goods g
-    LEFT JOIN whs_keeper_material_assignment a
-      ON a.goods_no = g.goods_no AND a.ended_at IS NULL
-    LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
-    WHERE g.goods_no = ?
-  `;
-    const params = [goodsNo];
-    guardParams(params);
-    const { rows } = await query(toDialect(sql), params);
-    return rows[0] || null;
-  }
-
-  /**
    * Lịch sử phân công theo goods_no (assigned_at DESC; dòng active có
    * endedAt = null, gồm cả assignment đã ended).
-   * @param {string} goodsNo mã NPL
+   * @param {string} goodsType mã NPL
    * @returns {Promise<Record<string, unknown>[]>}
    */
-  async history(goodsNo) {
+  async history(goodsType) {
     const { rows } = await db.query(`
       WITH assignments AS (
         SELECT keeper_emp_no, assigned_by_emp_no, assigned_at, ended_at, note
         FROM whs_keeper_material_assignment k
-        WHERE k.goods_no = ? AND (
+        WHERE k.goods_type = ? AND (
           k.ended_at IS NULL OR NOT EXISTS (
             SELECT 1 FROM whs_activity a
             WHERE a.action_key = 'actRemoveMaterial' AND
@@ -234,7 +209,13 @@ class MaterialModel {
         FROM whs_activity a
         CROSS APPLY (VALUES (CASE WHEN ISJSON(a.detail) = 1 THEN a.detail ELSE N'{}' END)) j(detail)
         WHERE a.action_key IN ('actAssignMaterial', 'actBulkAssignMaterial', 'actRemoveMaterial')
-          AND JSON_VALUE(j.detail, '$.goodsNo') = ?
+          AND (
+            JSON_VALUE(j.detail, '$.goodsType') = ?
+            OR (JSON_VALUE(j.detail, '$.goodsType') IS NULL AND EXISTS (
+              SELECT 1 FROM bas_goods g
+              WHERE g.goods_no = JSON_VALUE(j.detail, '$.goodsNo') AND g.goods_type = ?
+            ))
+          )
           AND JSON_VALUE(j.detail, '$.previous.keeperEmpNo') IS NOT NULL
       )
       SELECT a.keeper_emp_no AS [keeperEmpNo], e.emp_name AS [keeperName],
@@ -244,51 +225,14 @@ class MaterialModel {
       LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
       LEFT JOIN bas_emp b ON b.emp_no = a.assigned_by_emp_no
       ORDER BY a.assigned_at DESC
-    `, [goodsNo, goodsNo]);
+    `, [goodsType, goodsType, goodsType]);
     return rows;
   }
 
-  /**
-   * Đếm goods tồn tại trong t8_bas_goods — 1/0.
-   * @param {string} goodsNo mã NPL
-   * @returns {Promise<number>}
-   */
-  async validateGoods(goodsNo) {
-    const sql = `
-    -- DECLARE @goodsNo VARCHAR(30) = 'ITEM-SPCC';
-    SELECT COUNT(*) AS [n]
-    FROM bas_goods g
-    WHERE g.goods_no = ?
-  `;
-    const params = [goodsNo];
-    guardParams(params);
-    const { rows } = await db.query(toDialect(sql), params);
-    return Number(rows[0] ? rows[0].n : 0);
-  }
-
-  /**
-   * Đếm goods thuộc NPL eligibility (M1..M6 / A2) — 1/0. Dùng làm điều
-   * kiện nghiệp vụ trước khi assign (service kiểm tra rồi mới ghi).
-   * @param {string} goodsNo mã NPL
-   * @returns {Promise<number>}
-   */
-  async validateGoodsEligible(goodsNo) {
-    const sql = `
-    -- DECLARE @goodsNo VARCHAR(30) = 'M1001';
-    SELECT COUNT(*) AS [n]
-    FROM bas_goods g
-    WHERE g.goods_no = ?
-      AND (
-        g.goods_no LIKE 'M1%' OR g.goods_no LIKE 'M2%'
-        OR g.goods_no LIKE 'M3%' OR g.goods_no LIKE 'M4%'
-        OR g.goods_no LIKE 'M5%' OR g.goods_no LIKE 'M6%'
-        OR g.goods_no LIKE 'A2%'
-      )
-  `;
-    const params = [goodsNo];
-    guardParams(params);
-    const { rows } = await db.query(toDialect(sql), params);
-    return Number(rows[0] ? rows[0].n : 0);
+  // Kiểm tra mã loại NPL trong danh mục.
+  async validateGoodsType(goodsType) {
+    const { rows } = await db.query('SELECT goods_type FROM bas_goods_type WHERE goods_type = ?', [goodsType]);
+    return Boolean(rows[0]);
   }
 
   /**
@@ -322,17 +266,17 @@ class MaterialModel {
     const sql = `
     -- DECLARE @keeperEmpNo VARCHAR(20) = 'TEST-KPR';
     SELECT
-      g.goods_no AS [goodsNo],
-      g.goods_name AS [goodsName],
+      gt.goods_type AS [goodsType],
+      gt.goods_type_desc AS [goodsTypeDesc],
       a.keeper_emp_no AS [keeperEmpNo],
       e.emp_name AS [keeperName],
       a.assigned_at AS [assignedAt]
     FROM whs_keeper_material_assignment a
-    JOIN bas_goods g ON g.goods_no = a.goods_no
+    JOIN bas_goods_type gt ON gt.goods_type = a.goods_type
     LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
     WHERE a.keeper_emp_no = ?
       AND a.ended_at IS NULL
-    ORDER BY g.goods_no
+    ORDER BY gt.goods_type
   `;
     const params = [empNo];
     guardParams(params);
@@ -341,33 +285,33 @@ class MaterialModel {
   }
 
   // Kiểm tra NPL, thủ kho và khóa phân công hiện tại trong một lần đọc.
-  async assignmentContext(goodsNo, keeperEmpNo, query) {
+  async assignmentContext(goodsType, keeperEmpNo, query) {
     const { rows } = await query(`
-      SELECT g.goods_no AS [goodsNo], g.goods_name AS [goodsName],
-        CASE WHEN ${ELIGIBLE_NPL_SQL} THEN 1 ELSE 0 END AS [eligible],
+      SELECT gt.goods_type AS [goodsType], gt.goods_type_desc AS [goodsTypeDesc],
+        CASE WHEN ${ELIGIBLE_TYPE_SQL} THEN 1 ELSE 0 END AS [eligible],
         k.emp_no AS [validKeeper], e.emp_name AS [keeperName],
         CASE WHEN a.keeper_emp_no = ? THEN 1 ELSE 0 END AS [isRequestedKeeper],
         a.id AS [assignmentId], a.keeper_emp_no AS [keeperEmpNo],
         a.assigned_by_emp_no AS [assignedByEmpNo], a.assigned_at AS [assignedAt], a.note
-      FROM bas_goods g
+      FROM bas_goods_type gt
       LEFT JOIN whs_keeper_material_assignment a WITH (UPDLOCK, HOLDLOCK)
-        ON a.goods_no = g.goods_no AND a.ended_at IS NULL
+        ON a.goods_type = gt.goods_type AND a.ended_at IS NULL
       LEFT JOIN whs_user_role k ON k.emp_no = ? AND k.role = 'KEEPER' AND k.active = 1 AND k.locked = 0
       LEFT JOIN bas_emp e ON e.emp_no = k.emp_no
-      WHERE g.goods_no = ?
-    `, [keeperEmpNo, keeperEmpNo, goodsNo]);
+      WHERE gt.goods_type = ?
+    `, [keeperEmpNo, keeperEmpNo, goodsType]);
     return rows[0] ?? null;
   }
 
   // Tạo dòng phân công đầu tiên.
   async insertAssignment(values, query) {
-    const { id, goodsNo, keeperEmpNo, assignedByEmpNo, assignedAt, note } = values;
+    const { id, goodsType, keeperEmpNo, assignedByEmpNo, assignedAt, note } = values;
     const { rows } = await query(`
       INSERT INTO whs_keeper_material_assignment
-        (id, goods_no, keeper_emp_no, assigned_by_emp_no, assigned_at, note)
+        (id, goods_type, keeper_emp_no, assigned_by_emp_no, assigned_at, note)
       OUTPUT inserted.assigned_at AS [assignedAt]
       VALUES (?, ?, ?, ?, ?, ?)
-    `, [id, goodsNo, keeperEmpNo, assignedByEmpNo, assignedAt, note]);
+    `, [id, goodsType, keeperEmpNo, assignedByEmpNo, assignedAt, note]);
     return rows[0];
   }
 
