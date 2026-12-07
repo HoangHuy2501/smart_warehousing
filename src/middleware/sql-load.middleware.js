@@ -74,7 +74,7 @@ function limitSqlReads(handler, { windowMs = 5000, waitMs = 10000 } = {}) {
     const timestamps = byAccount.get(id) || [];
     prune(timestamps, now);
     const entry = { req, res, next, deadline: now + waitMs };
-    if (timestamps.length >= 3) return reject(entry, 429, timestamps[0] + windowMs - now);
+    if (timestamps.length >= 10) return reject(entry, 429, timestamps[0] + windowMs - now);
     drain();
     if (queue.length >= 10) return reject(entry, 503);
 
