@@ -157,7 +157,7 @@ class MaterialModel {
       gt.goods_type_desc AS [goodsTypeDesc],
       a.keeper_emp_no AS [keeperEmpNo],
       e.emp_name AS [keeperName],
-      a.assigned_at AS [assignedAt],
+      a.assigned_at AS [assignedAt], a.slot_row AS [slotRow],
       CAST(CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS BIT) AS [isAssigned]
     FROM bas_goods_type gt
     LEFT JOIN whs_keeper_material_assignment a
@@ -180,7 +180,7 @@ class MaterialModel {
   async history(goodsType) {
     const { rows } = await db.query(`
       WITH assignments AS (
-        SELECT keeper_emp_no, assigned_by_emp_no, assigned_at, ended_at, note
+        SELECT keeper_emp_no, assigned_by_emp_no, assigned_at, ended_at, note, slot_row
         FROM whs_keeper_material_assignment k
         WHERE k.goods_type = ? AND (
           k.ended_at IS NULL OR NOT EXISTS (
@@ -194,7 +194,7 @@ class MaterialModel {
         SELECT JSON_VALUE(j.detail, '$.previous.keeperEmpNo'),
           JSON_VALUE(j.detail, '$.previous.assignedByEmpNo'),
           TRY_CONVERT(datetime2, JSON_VALUE(j.detail, '$.previous.assignedAt'), 127),
-          a.acted_at, JSON_VALUE(j.detail, '$.previous.note')
+          a.acted_at, JSON_VALUE(j.detail, '$.previous.note'), JSON_VALUE(j.detail, '$.previous.slotRow')
         FROM whs_activity a
         CROSS APPLY (VALUES (CASE WHEN ISJSON(a.detail) = 1 THEN a.detail ELSE N'{}' END)) j(detail)
         WHERE a.action_key IN ('actAssignMaterial', 'actBulkAssignMaterial', 'actRemoveMaterial')
@@ -209,7 +209,7 @@ class MaterialModel {
       )
       SELECT a.keeper_emp_no AS [keeperEmpNo], e.emp_name AS [keeperName],
         a.assigned_by_emp_no AS [assignedByEmpNo], b.emp_name AS [assignedByName],
-        a.assigned_at AS [assignedAt], a.ended_at AS [endedAt], a.note AS [note]
+        a.assigned_at AS [assignedAt], a.ended_at AS [endedAt], a.note AS [note], a.slot_row AS [slotRow]
       FROM assignments a
       LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
       LEFT JOIN bas_emp b ON b.emp_no = a.assigned_by_emp_no
@@ -274,45 +274,46 @@ class MaterialModel {
   }
 
   // Kiểm tra NPL, thủ kho và khóa phân công hiện tại trong một lần đọc.
-  async assignmentContext(goodsType, keeperEmpNo, query) {
+  async assignmentContext(goodsType, keeperEmpNo, query, slotRow = null) {
     const { rows } = await query(`
       SELECT gt.goods_type AS [goodsType], gt.goods_type_desc AS [goodsTypeDesc],
         CASE WHEN ${ELIGIBLE_TYPE_SQL} THEN 1 ELSE 0 END AS [eligible],
         k.emp_no AS [validKeeper], e.emp_name AS [keeperName],
         CASE WHEN a.keeper_emp_no = ? THEN 1 ELSE 0 END AS [isRequestedKeeper],
         a.id AS [assignmentId], a.keeper_emp_no AS [keeperEmpNo],
-        a.assigned_by_emp_no AS [assignedByEmpNo], a.assigned_at AS [assignedAt], a.note
+        a.assigned_by_emp_no AS [assignedByEmpNo], a.assigned_at AS [assignedAt], a.note, a.slot_row AS [slotRow],
+        CASE WHEN EXISTS (SELECT 1 FROM whs_slots s WHERE s.warehouse = 'GIF3' AND s.slot_row = ?) THEN 1 ELSE 0 END AS [validSlotRow]
       FROM bas_goods_type gt
       LEFT JOIN whs_keeper_material_assignment a WITH (UPDLOCK, HOLDLOCK)
         ON a.goods_type = gt.goods_type AND a.ended_at IS NULL
       LEFT JOIN whs_user_role k ON k.emp_no = ? AND k.role = 'KEEPER' AND k.active = 1 AND k.locked = 0
       LEFT JOIN bas_emp e ON e.emp_no = k.emp_no
       WHERE gt.goods_type = ?
-    `, [keeperEmpNo, keeperEmpNo, goodsType]);
+    `, [keeperEmpNo, slotRow, keeperEmpNo, goodsType]);
     return rows[0] ?? null;
   }
 
   // Tạo dòng phân công đầu tiên.
   async insertAssignment(values, query) {
-    const { id, goodsType, keeperEmpNo, assignedByEmpNo, assignedAt, note } = values;
+    const { id, goodsType, keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow } = values;
     const { rows } = await query(`
       INSERT INTO whs_keeper_material_assignment
-        (id, goods_type, keeper_emp_no, assigned_by_emp_no, assigned_at, note)
+        (id, goods_type, keeper_emp_no, assigned_by_emp_no, assigned_at, note, slot_row)
       OUTPUT inserted.assigned_at AS [assignedAt]
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, [id, goodsType, keeperEmpNo, assignedByEmpNo, assignedAt, note]);
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `, [id, goodsType, keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow]);
     return rows[0];
   }
 
   // Đổi người phụ trách trên dòng đang mở.
   async updateAssignment(id, values, query) {
-    const { keeperEmpNo, assignedByEmpNo, assignedAt, note } = values;
+    const { keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow } = values;
     const { rows } = await query(`
       UPDATE whs_keeper_material_assignment
-      SET keeper_emp_no = ?, assigned_by_emp_no = ?, assigned_at = ?, note = ?
+      SET keeper_emp_no = ?, assigned_by_emp_no = ?, assigned_at = ?, note = ?, slot_row = ?
       OUTPUT inserted.assigned_at AS [assignedAt]
       WHERE id = ? AND ended_at IS NULL
-    `, [keeperEmpNo, assignedByEmpNo, assignedAt, note, id]);
+    `, [keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow, id]);
     return rows[0];
   }
   // Xóa đúng phân công đang mở của thủ kho được yêu cầu.

@@ -292,6 +292,7 @@ const MATERIAL_SCHEMA = {
     keeperEmpNo: { type: 'string', nullable: true, example: 'TEST-KPR' },
     keeperName: { type: 'string', nullable: true, example: 'Thủ kho Test' },
     assignedAt: { type: 'string', format: 'date-time', nullable: true },
+    slotRow: { type: 'string', nullable: true, example: 'A1' },
     isAssigned: { type: 'boolean' },
   },
 };
@@ -300,6 +301,7 @@ const MATERIAL_SCHEMA = {
 const MATERIAL_HISTORY_SCHEMA = {
   type: 'object',
   properties: {
+    slotRow: { type: 'string', nullable: true, example: 'A1' },
     keeperEmpNo: { type: 'string', example: 'EMP001' },
     keeperName: { type: 'string', nullable: true, example: 'Nguyễn Văn An' },
     assignedByEmpNo: { type: 'string', example: 'TEST-MGR' },
@@ -1714,6 +1716,7 @@ function buildSwaggerSpec() {
           type: 'object',
           required: ['goodsType', 'keeperEmpNo'],
           properties: {
+            slotRow: { type: 'string', nullable: true, maxLength: 5, example: 'A1', description: 'Dãy thuộc kho GIF3. Bỏ trường để giữ dãy hiện tại, gửi null để bỏ dãy.' },
             goodsType: {
               type: 'string',
               example: 'M1',
