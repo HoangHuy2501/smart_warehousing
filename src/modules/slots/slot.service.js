@@ -96,6 +96,109 @@ async function renameT8Slot(oldSlot, newSlot, actor, query) {
   }
 }
 
+// Ghi dữ liệu kệ và nhật ký WHS/T8 trong cùng transaction.
+async function persistSlot({ code, ...fields }, actor, query, skipExisting = false) {
+  try {
+    await lockSlot(code, query);
+    if (await SlotRepository.byCode(code, query)) {
+      if (skipExisting) return null;
+      err('code_exists');
+    }
+    const slot = await SlotRepository.insert({
+      code, ...fields, keeperId: null, locked: false, full: false, active: true,
+    }, query);
+    await createT8Slot(slot, actor, query);
+    await shared.logActivity({
+      userId: actor.id, userName: actor.name, actionKey: 'actCreateSlot', slotCode: code,
+      detail: audit.insert('whs_slots', {
+        code, warehouse: fields.warehouse, slot_row: fields.row,
+        floor: fields.floor, position: fields.position,
+        keeper_emp_no: null, locked: false, is_full: false, active: true,
+      }),
+    }, query);
+
+    return toApiSlot(slot);
+  } catch (error) {
+    if ([2601, 2627].includes(error.number) || error.code === '23505') err('code_exists');
+    throw error;
+  }
+}
+
+// Chuẩn hóa số tầng và vị trí cho mã kệ hai chữ số.
+function slotNumber(value) {
+  if (!['string', 'number'].includes(typeof value) || !/^\d{1,2}$/.test(String(value)) || Number(value) < 1) {
+    err('slot_invalid');
+  }
+  return Number(value);
+}
+
+// Sinh các ô theo chế độ tạo và kiểm tra giới hạn trước khi ghi.
+function batchSlots(dto) {
+  const { mode, warehouse, row } = dto;
+  if (!['CELL', 'FLOOR', 'ROW'].includes(mode)) err('slot_invalid');
+  const count = mode === 'CELL' ? 1 : slotNumber(dto.positionCount);
+  const floors = mode === 'ROW' ? [1, 2, 3, 4] : [slotNumber(dto.floor)];
+  if (floors.length * count > 110) err('slot_batch_limit');
+  const positions = mode === 'CELL' ? [slotNumber(dto.position)] : Array.from({ length: count }, (_, i) => i + 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  return floors.flatMap((floor) => positions.map((position) =>
+    slotFields({ warehouse, row, floor: pad(floor), position: pad(position) })));
+}
+
+// Phân biệt lỗi kết nối để dừng cả lượt, và lỗi riêng để thử theo từng ô.
+function isConnectionError(error) {
+  return error.name === 'ConnectionError' ||
+    ['ETIMEOUT', 'ESOCKET', 'ECONNCLOSED', 'ENOTOPEN', 'ECONNRESET', 'ELOGIN', 'ECANCEL'].includes(error.code);
+}
+
+// Tạo theo nhóm và cô lập lỗi theo ô. Mã đã có được bỏ qua khi gửi lại.
+async function createSlotBatch(dto, actor) {
+  const slots = batchSlots(dto);
+  warehouseNumber(slots[0]);
+  const created = [];
+  const existing = [];
+  const failed = [];
+
+  // Chỉ cập nhật kết quả sau khi nhóm đã commit.
+  async function createGroup(group) {
+    const results = await db.withTransaction(async (query) => {
+      const rows = [];
+      for (const slot of group) {
+        rows.push(await persistSlot(slot, actor, query, true));
+      }
+      return rows;
+    });
+    results.forEach((slot, index) => {
+      if (slot) created.push(slot);
+      else existing.push(group[index].code);
+    });
+  }
+
+  let interrupted = false;
+  for (let i = 0; i < slots.length; i += 20) {
+    const group = slots.slice(i, i + 20);
+    try {
+      await createGroup(group);
+    } catch (error) {
+      if (isConnectionError(error)) { interrupted = true; break; }
+      for (const slot of group) {
+        try {
+          await createGroup([slot]);
+        } catch (error) {
+          if (isConnectionError(error)) { interrupted = true; break; }
+          failed.push({ code: slot.code, error: error.httpStatus ? error.message : 'slot_create_failed' });
+        }
+      }
+      if (interrupted) break;
+    }
+  }
+  const processed = new Set([...created.map(({ code }) => code), ...existing, ...failed.map(({ code }) => code)]);
+  return {
+    createdCount: created.length, slots: created, existing, failed,
+    pending: slots.map(({ code }) => code).filter((code) => !processed.has(code)),
+  };
+}
+
 class SlotServices {
   /**
    * Tạo kệ mới — chỉ MANAGER. Lỗi code_exists nếu mã kệ đã tồn tại.
@@ -105,31 +208,9 @@ class SlotServices {
   async createSlot(dto) {
     const actor = await shared.getActor(dto.actorId);
     if (actor.role !== 'MANAGER') err('no_permission', 403);
-    const { code, ...fields } = slotFields(dto);
-
-    try {
-      const inserted = await db.withTransaction(async (query) => {
-        await lockSlot(code, query);
-        if (await SlotRepository.byCode(code, query)) err('code_exists');
-        const slot = await SlotRepository.insert({
-          code, ...fields, keeperId: null, locked: false, full: false, active: true,
-        }, query);
-        await createT8Slot(slot, actor, query);
-        await shared.logActivity({
-          userId: actor.id, userName: actor.name, actionKey: 'actCreateSlot', slotCode: code,
-          detail: audit.insert('whs_slots', {
-            code, warehouse: fields.warehouse, slot_row: fields.row,
-            floor: fields.floor, position: fields.position,
-            keeper_emp_no: null, locked: false, is_full: false, active: true,
-          }),
-        }, query);
-        return slot;
-      });
-      return toApiSlot(inserted);
-    } catch (error) {
-      if ([2601, 2627].includes(error.number) || error.code === '23505') err('code_exists');
-      throw error;
-    }
+    if (dto.mode !== undefined) return createSlotBatch(dto, actor);
+    const fields = slotFields(dto);
+    return db.withTransaction((query) => persistSlot(fields, actor, query));
   }
 
   /**

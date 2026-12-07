@@ -1177,15 +1177,19 @@ function buildSwaggerSpec() {
         },
         post: {
           tags: ['Slots'],
-          summary: 'MANAGER tao ke moi',
-          description: 'Tạo WHS và bas_st_bit cùng transaction. GIF3 ánh xạ kho T8 101, st_bit_no dùng chung mã kệ và st_bit_name cố định Smart-Warehousing. modify_user là ADM nếu mã nhân viên bắt đầu TEST, còn lại dùng mã nhân viên. Kệ T8 có sẵn cùng kho được dùng lại. Mỗi lần ghi bas_st_bit đều ghi sys_oper_log trong cùng transaction với user_no, nội dung SQL chi tiết, GETDATE(), oper_type, smart-warehousing và w_bas_st_bit.',
+          summary: 'MANAGER tạo ô kệ, tầng hoặc dãy',
+          description: 'Có mode thì tạo tối đa 110 ô theo nhóm. Có thể gửi lại cùng nội dung. Mã kệ đã tồn tại được trả trong existing. Lời gọi cũ không có mode tạo một ô.',
           requestBody: JSON_BODY('#/components/schemas/CreateSlotDto'),
           responses: {
+            200: {
+              description: 'Còn ô lỗi hoặc chưa xử lý.',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/SlotBatchResult' } } },
+            },
             201: {
-              description: 'Ke moi',
-              content: {
-                'application/json': { schema: { $ref: '#/components/schemas/Slot' } },
-              },
+              description: 'Tạo hoàn tất.',
+              content: { 'application/json': { schema: { oneOf: [
+                { $ref: '#/components/schemas/Slot' }, { $ref: '#/components/schemas/SlotBatchResult' },
+              ] } } },
             },
             400: ERROR_RESPONSE,
             403: ERROR_RESPONSE,
@@ -1787,12 +1791,26 @@ function buildSwaggerSpec() {
         },
         CreateSlotDto: {
           type: 'object',
-          required: ['warehouse', 'row', 'floor', 'position'],
+          required: ['warehouse', 'row'],
+          description: 'CELL cần floor và position. FLOOR cần floor và positionCount. ROW tạo tầng 01–04 và cần positionCount. Form mới gửi floor và position bằng chuỗi hai chữ số, ví dụ 01 và 02. Request cũ cần floor và position.',
           properties: {
             warehouse: { type: 'string', example: 'GIF3' },
             row: { type: 'string', example: 'A1' },
-            floor: { type: 'string', example: '02' },
-            position: { type: 'string', example: '03' },
+            mode: { type: 'string', enum: ['CELL', 'FLOOR', 'ROW'] },
+            floor: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: 'FE gửi tầng dạng hai chữ số.', example: '01' },
+            position: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: 'FE thêm số 0 trước vị trí một chữ số.', example: '02' },
+            positionCount: { type: 'integer', minimum: 1, maximum: 99, example: 25 },
+          },
+        },
+        SlotBatchResult: {
+          type: 'object',
+          required: ['createdCount', 'slots', 'existing', 'failed', 'pending'],
+          properties: {
+            createdCount: { type: 'integer' },
+            slots: { type: 'array', items: { $ref: '#/components/schemas/Slot' } },
+            failed: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, error: { type: 'string' } } } },
+            existing: { type: 'array', items: { type: 'string' }, description: 'Mã ô đã tồn tại và được bỏ qua.' },
+            pending: { type: 'array', items: { type: 'string' } },
           },
         },
         AssignKeeperDto: {
