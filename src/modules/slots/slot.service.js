@@ -23,7 +23,6 @@
 const { err, shared, withTestProfile } = require('../../shared/shared');
 const { toApiSlot } = require('../../shared/mappers');
 const db = require('../../config/db');
-const BatchRequests = require('./slot-create-request.repository');
 const audit = require('../../util/sql-audit');
 const T8Slots = require('./t8-slot.repository');
 const { t8WarehouseNumbers } = require('../../config/warehouse.config');
@@ -98,10 +97,13 @@ async function renameT8Slot(oldSlot, newSlot, actor, query) {
 }
 
 // Ghi dữ liệu kệ và nhật ký WHS/T8 trong cùng transaction.
-async function persistSlot({ code, ...fields }, actor, query) {
+async function persistSlot({ code, ...fields }, actor, query, skipExisting = false) {
   try {
     await lockSlot(code, query);
-    if (await SlotRepository.byCode(code, query)) err('code_exists');
+    if (await SlotRepository.byCode(code, query)) {
+      if (skipExisting) return null;
+      err('code_exists');
+    }
     const slot = await SlotRepository.insert({
       code, ...fields, keeperId: null, locked: false, full: false, active: true,
     }, query);
@@ -149,45 +151,32 @@ function isConnectionError(error) {
     ['ETIMEOUT', 'ESOCKET', 'ECONNCLOSED', 'ENOTOPEN', 'ECONNRESET', 'ELOGIN', 'ECANCEL'].includes(error.code);
 }
 
-// Tạo theo nhóm, lưu kết quả đã commit và cô lập lỗi theo ô.
+// Tạo theo nhóm và cô lập lỗi theo ô. Mã đã có được bỏ qua khi gửi lại.
 async function createSlotBatch(dto, actor) {
-  const requestId = typeof dto.requestId === 'string' ? dto.requestId.trim() : '';
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(requestId)) err('slot_request_id_invalid');
   const slots = batchSlots(dto);
   warehouseNumber(slots[0]);
-  const signature = JSON.stringify(slots.map(({ code }) => code));
-  const saved = await db.withTransaction(async (query) => {
-    const request = await BatchRequests.find(actor.id, requestId, query);
-    if (!request) {
-      await BatchRequests.insert(actor.id, requestId, signature, query);
-      return [];
-    }
-    if (request.signature !== signature) err('slot_request_conflict', 409);
-    return JSON.parse(request.createdSlots);
-  });
-  const created = new Map(saved.map((slot) => [slot.code, slot]));
-  const failures = [];
+  const created = [];
+  const existing = [];
+  const failed = [];
 
-  // Ghi checkpoint cùng transaction với nhóm ô, kể cả khi phản hồi bị mất.
+  // Chỉ cập nhật kết quả sau khi nhóm đã commit.
   async function createGroup(group) {
-    const committed = await db.withTransaction(async (query) => {
-      const request = await BatchRequests.find(actor.id, requestId, query);
-      const prior = JSON.parse(request.createdSlots);
-      const done = new Set(prior.map((slot) => slot.code));
-      const added = [];
+    const results = await db.withTransaction(async (query) => {
+      const rows = [];
       for (const slot of group) {
-        if (!done.has(slot.code)) added.push(await persistSlot(slot, actor, query));
+        rows.push(await persistSlot(slot, actor, query, true));
       }
-      if (added.length) await BatchRequests.save(actor.id, requestId, [...prior, ...added], query);
-      return [...prior, ...added];
+      return rows;
     });
-    for (const slot of committed) created.set(slot.code, slot);
+    results.forEach((slot, index) => {
+      if (slot) created.push(slot);
+      else existing.push(group[index].code);
+    });
   }
 
   let interrupted = false;
   for (let i = 0; i < slots.length; i += 20) {
-    const group = slots.slice(i, i + 20).filter(({ code }) => !created.has(code));
-    if (!group.length) continue;
+    const group = slots.slice(i, i + 20);
     try {
       await createGroup(group);
     } catch (error) {
@@ -197,17 +186,16 @@ async function createSlotBatch(dto, actor) {
           await createGroup([slot]);
         } catch (error) {
           if (isConnectionError(error)) { interrupted = true; break; }
-          failures.push({ code: slot.code, error: error.httpStatus ? error.message : 'slot_create_failed' });
+          failed.push({ code: slot.code, error: error.httpStatus ? error.message : 'slot_create_failed' });
         }
       }
       if (interrupted) break;
     }
   }
-  const failed = failures.filter(({ code }) => !created.has(code));
-  const failedCodes = new Set(failed.map(({ code }) => code));
+  const processed = new Set([...created.map(({ code }) => code), ...existing, ...failed.map(({ code }) => code)]);
   return {
-    createdCount: created.size, slots: slots.filter(({ code }) => created.has(code)).map(({ code }) => created.get(code)),
-    failed, pending: slots.map(({ code }) => code).filter((code) => !created.has(code) && !failedCodes.has(code)),
+    createdCount: created.length, slots: created, existing, failed,
+    pending: slots.map(({ code }) => code).filter((code) => !processed.has(code)),
   };
 }
 

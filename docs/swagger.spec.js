@@ -1178,7 +1178,7 @@ function buildSwaggerSpec() {
         post: {
           tags: ['Slots'],
           summary: 'MANAGER tạo ô kệ, tầng hoặc dãy',
-          description: 'Có mode thì tạo tối đa 110 ô theo nhóm. Dùng lại requestId với cùng dữ liệu để tiếp tục các ô chưa lưu mà không tạo trùng. Lời gọi cũ không có mode tạo một ô.',
+          description: 'Có mode thì tạo tối đa 110 ô theo nhóm. Có thể gửi lại cùng nội dung. Mã kệ đã tồn tại được trả trong existing. Lời gọi cũ không có mode tạo một ô.',
           requestBody: JSON_BODY('#/components/schemas/CreateSlotDto'),
           responses: {
             200: {
@@ -1792,12 +1792,11 @@ function buildSwaggerSpec() {
         CreateSlotDto: {
           type: 'object',
           required: ['warehouse', 'row'],
-          description: 'CELL cần floor và position. FLOOR cần floor và positionCount. ROW tạo tầng 01–04 và cần positionCount. Form mới gửi floor và position bằng chuỗi hai chữ số, ví dụ 01 và 02. Có mode thì bắt buộc có requestId. Request cũ cần floor và position.',
+          description: 'CELL cần floor và position. FLOOR cần floor và positionCount. ROW tạo tầng 01–04 và cần positionCount. Form mới gửi floor và position bằng chuỗi hai chữ số, ví dụ 01 và 02. Request cũ cần floor và position.',
           properties: {
             warehouse: { type: 'string', example: 'GIF3' },
             row: { type: 'string', example: 'A1' },
             mode: { type: 'string', enum: ['CELL', 'FLOOR', 'ROW'] },
-            requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', example: '41f05d49-ee3a-4ede-b03a-b907977f84d2' },
             floor: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: 'FE gửi tầng dạng hai chữ số.', example: '01' },
             position: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: 'FE thêm số 0 trước vị trí một chữ số.', example: '02' },
             positionCount: { type: 'integer', minimum: 1, maximum: 99, example: 25 },
@@ -1805,11 +1804,12 @@ function buildSwaggerSpec() {
         },
         SlotBatchResult: {
           type: 'object',
-          required: ['createdCount', 'slots', 'failed', 'pending'],
+          required: ['createdCount', 'slots', 'existing', 'failed', 'pending'],
           properties: {
             createdCount: { type: 'integer' },
             slots: { type: 'array', items: { $ref: '#/components/schemas/Slot' } },
             failed: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, error: { type: 'string' } } } },
+            existing: { type: 'array', items: { type: 'string' }, description: 'Mã ô đã tồn tại và được bỏ qua.' },
             pending: { type: 'array', items: { type: 'string' } },
           },
         },
