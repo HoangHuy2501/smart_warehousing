@@ -5,21 +5,7 @@
  * singleton, KHÔNG chứa HTTP handler hay SQL thô (SQL nằm ở
  * modules/materials/material.repository.js).
  *
- * Nghiệp vụ (chỉ MANAGER — routes gắn requireManager):
- *   1. listMaterials        : GET /materials?search=&page=&pageSize=
- *                             (pageSize mặc định 10, tối đa 50).
- *   2. assignMaterialKeeper  : POST /materials/assign-keeper — close dòng
- *                             active cũ + thêm dòng mới (1 active / goods),
- *                             refetch trả { material } full shape. Goods
- *                             phải thuộc NPL eligibility M1..M6 / A2.
- *   3. materialHistory       : GET /materials/:goodsNo/history (DESC).
- *   4. endMaterialAssignment : POST /materials/end-assignment — REMOVE NPL
- *                             (chỉ set ended_at, KHÔNG DELETE history).
- *
- * Ràng buộc chính: mỗi goods_no chỉ có tối đa 1 dòng active (filtered
- * unique index UQ_whs_kma_goods_active) — assign thực hiện close dòng active
- * cũ + insert dòng mới TRONG 1 transaction (db.withTransaction ở repository);
- * history giữ nguyên vĩnh viễn (ended_at chỉ đánh dấu kết thúc).
+ * Phân công hiện tại nằm trong whs_keeper_material_assignment. Thay đổi ghi vào whs_activity.
  */
 
 'use strict';
@@ -27,6 +13,15 @@
 const { err, genId, shared } = require('../../shared/shared');
 /** @type {import('./material.repository').MaterialModel} */
 const MaterialRepository = require('./material.repository');
+const db = require('../../config/db');
+
+// Lưu thay đổi phân công và dữ liệu trước đó để dựng lại lịch sử.
+function logAssignment(actor, actionKey, goodsNo, previous, keeperEmpNo, actedAt, query) {
+  return shared.logActivity({
+    userId: actor.id, userName: actor.name, actionKey, actedAt,
+    detail: JSON.stringify({ goodsNo, previous, keeperEmpNo }),
+  }, query);
+}
 
 class MaterialServices {
   /**
@@ -54,9 +49,7 @@ class MaterialServices {
    * (whs_user_role KEEPER active, không khóa) rồi mới ghi. assigned_by
    * lấy từ actor (req.actor.empNo), không tin FE.
    *
-   * Repository assign chạy trong 1 transaction: close dòng active cũ
-   * (set ended_at) + insert dòng mới — không vi phạm filtered unique
-   * UQ_whs_kma_goods_active (1 active / goods).
+   * Ghi phân công và nhật ký trong cùng transaction.
    *
    * @param {object} dto - { goodsNo, keeperEmpNo, note? }
    * @param {object} actor - Session người gọi (MANAGER)
@@ -84,18 +77,13 @@ class MaterialServices {
       assignedByEmpNo: actor.empNo,
       assignedAt: new Date().toISOString(),
       note: dto.note ?? null,
-    });
+    }, undefined, logAssignment.bind(null, actor, 'actAssignMaterial'));
     if (!material) err('goods_not_found', 400);
-    await shared.logActivity({
-      userId: actor.id,
-      actionKey: 'actAssignMaterial',
-      detail: `${dto.goodsNo} -> ${dto.keeperEmpNo}`,
-    });
     return { material };
   }
 
   /**
-    * Gán / đổi thủ kho NPL hàng loạt — validate keeper trước rồi assign tất
+    * Gán / đổi thủ kho NPL hàng loạt — validate keeper trước rồi gán tất
     * cả goods trong mảng trong 1 transaction (dùng assignSteps của repository).
     * Goods không tồn tại / ngoài eligibility được bỏ qua (tương đối chấp nhận
     * được cho bulk — không fail nửa chừng).
@@ -123,16 +111,8 @@ class MaterialServices {
       assignedByEmpNo: actor.empNo,
       assignedAt: now,
       note: dto.note ?? null,
-    });
+    }, logAssignment.bind(null, actor, 'actBulkAssignMaterial'));
     const updated = materials.length;
-    if (updated > 0) {
-      const list = materials.map((m) => m.goodsNo).join(', ');
-      await shared.logActivity({
-        userId: actor.id,
-        actionKey: 'actBulkAssignMaterial',
-        detail: `${updated} NPL -> ${dto.keeperEmpNo}: ${list}`,
-      });
-    }
     return { updated, materials };
   }
 
@@ -159,10 +139,7 @@ class MaterialServices {
   }
 
   /**
-   * REMOVE NPL (Manager Keeper Detail): kết thúc phân công hiện hành của
-   * (goodsNo, keeperEmpNo) — chỉ set ended_at trên dòng active, KHÔNG
-   * DELETE dòng history (bảo toàn assignment history cho tra cứu sau).
-   *
+   * Bỏ phân công hiện tại và ghi lịch sử trong cùng transaction.
    * @param {object} dto - { goodsNo, keeperEmpNo }
    * @param {object} actor - Session người gọi (MANAGER)
    * @returns {Promise<{material: object|null}>} Dòng vừa ended (hoặc null nếu hết active)
@@ -171,17 +148,12 @@ class MaterialServices {
   async endMaterialAssignment(dto, actor) {
     const goodsOk = await MaterialRepository.validateGoods(dto.goodsNo);
     if (!goodsOk) err('goods_not_found', 400);
-    const ended = await MaterialRepository.endAssignment(
-      dto.goodsNo,
-      dto.keeperEmpNo
-    );
-    if (!ended) err('no_active_assignment', 404);
-    await shared.logActivity({
-      userId: actor.id,
-      actionKey: 'actRemoveMaterial',
-      detail: `${dto.goodsNo} <- ${dto.keeperEmpNo}`,
+    return db.withTransaction(async (query) => {
+      const previous = await MaterialRepository.endAssignment(dto.goodsNo, dto.keeperEmpNo, query);
+      if (!previous) err('no_active_assignment', 404);
+      await logAssignment(actor, 'actRemoveMaterial', dto.goodsNo, previous, null, new Date().toISOString(), query);
+      return { material: await MaterialRepository.byGoods(dto.goodsNo, query) };
     });
-    return { material: await MaterialRepository.byGoods(dto.goodsNo) };
   }
 }
 
