@@ -1074,7 +1074,7 @@ function buildSwaggerSpec() {
         post: {
           tags: ['Lots'],
           summary: 'Chuyen lo hang sang ke khac (toan bo hoac mot phan)',
-          description: 'Chuyển nguyên lô giữ ID và trạng thái. Chuyển một phần tạo lô cùng trạng thái; cần xác định phần hàng nếu lô trộn nhiều phiếu hoặc có cả lượng nhận và trả.',
+          description: 'Chuyển nguyên lô giữ ID và trạng thái. Chuyển một phần giữ trạng thái và phân bổ số lượng qua các dòng tạm nhập. Nếu có cả lượng nhận và lượng trả, gửi quantityKind khi chuyển một phần. Lô SEND_STOCK bị chặn.',
           parameters: [
             {
               name: 'id',
@@ -1774,6 +1774,7 @@ function buildSwaggerSpec() {
           properties: {
             targetSlotCode: { type: 'string', example: 'GIF3-A1-02-02' },
             qty: { type: 'number', example: 50 },
+            quantityKind: { type: 'string', enum: ['STOCK', 'RETURN'], description: 'Khi chuyển một phần dòng có cả lượng nhận và lượng trả, chọn phần cần chuyển.' },
           },
         },
         UndoDto: {
