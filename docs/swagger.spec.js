@@ -311,13 +311,11 @@ const MATERIAL_HISTORY_SCHEMA = {
 };
 
 /** GET /materials — response phan trang (luon tra IPaged). */
-const MATERIAL_PAGE_SCHEMA = {
+const MATERIAL_LIST_SCHEMA = {
   type: 'object',
   properties: {
     items: { type: 'array', items: { $ref: '#/components/schemas/Material' } },
     total: { type: 'integer', example: 12 },
-    page: { type: 'integer', example: 1 },
-    pageSize: { type: 'integer', example: 10 },
   },
 };
 
@@ -1555,39 +1553,19 @@ function buildSwaggerSpec() {
       '/api/warehouse/materials': {
         get: {
           tags: ['Materials'],
-          summary: 'Danh sách NPL + thủ kho đang phụ trách (chỉ MANAGER)',
-          description:
-            'Toàn bộ t8_bas_goods LEFT JOIN assignment active ' +
-            '(ended_at IS NULL). Search khớp goods_no / goods_name. ' +
-            'ORDER BY goods_no; page 1-indexed, pageSize mặc định 10 (tối đa 50).',
+          summary: 'Danh sách loại NPL và thủ kho phụ trách',
+          description: 'Trả toàn bộ loại NPL phù hợp theo mã hoặc tên loại, sắp theo mã loại.',
           parameters: [
-            {
-              name: 'search',
-              in: 'query',
-              schema: { type: 'string' },
-              description: 'Từ khóa lọc goods_no / goods_name (chứa, case-insensitive)',
-            },
-            {
-              name: 'page',
-              in: 'query',
-              schema: { type: 'integer', default: 1, minimum: 1 },
-            },
-            {
-              name: 'pageSize',
-              in: 'query',
-              schema: { type: 'integer', default: 10, minimum: 1, maximum: 50 },
-            },
+            { name: 'search', in: 'query', schema: { type: 'string' }, description: 'Từ khóa tìm theo mã hoặc tên loại NPL.' },
           ],
           responses: {
             200: {
-              description: '{ items, total, page, pageSize } — IMaterialItem[]',
+              description: 'Danh sách đầy đủ và tổng số loại khớp.',
               content: {
-                'application/json': {
-                  schema: { $ref: '#/components/schemas/MaterialPage' },
-                },
+                'application/json': { schema: { $ref: '#/components/schemas/MaterialList' } },
               },
             },
-            403: ERROR_RESPONSE,
+            401: ERROR_RESPONSE,
           },
         },
       },
@@ -1726,7 +1704,7 @@ function buildSwaggerSpec() {
         ActivityPage: ACTIVITY_PAGE_SCHEMA,
         Material: MATERIAL_SCHEMA,
         MaterialHistoryEntry: MATERIAL_HISTORY_SCHEMA,
-        MaterialPage: MATERIAL_PAGE_SCHEMA,
+        MaterialList: MATERIAL_LIST_SCHEMA,
         EndMaterialAssignmentDto: {
           type: 'object',
           required: ['goodsType', 'keeperEmpNo'],
