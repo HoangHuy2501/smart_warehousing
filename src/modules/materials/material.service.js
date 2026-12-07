@@ -15,11 +15,18 @@ const { err, genId, shared } = require('../../shared/shared');
 const MaterialRepository = require('./material.repository');
 const db = require('../../config/db');
 
+// Chuẩn hóa mã dãy. Giá trị null dùng để bỏ dãy đã gán.
+function normalizeSlotRow(value) {
+  if (value == null) return value;
+  if (typeof value !== 'string' || !/^[A-Z0-9]{1,5}$/i.test(value.trim())) err('invalid_slot_row', 400);
+  return value.trim().toUpperCase();
+}
+
 // Lưu thay đổi phân công và dữ liệu trước đó để dựng lại lịch sử.
-function logAssignment(actor, actionKey, goodsType, previous, keeperEmpNo, actedAt, query) {
+function logAssignment(actor, actionKey, goodsType, previous, keeperEmpNo, actedAt, query, slotRow = null) {
   return shared.logActivity({
     userId: actor.id, userName: actor.name, actionKey, actedAt,
-    detail: JSON.stringify({ goodsType, previous, keeperEmpNo }),
+    detail: JSON.stringify({ goodsType, previous, keeperEmpNo, slotRow }),
   }, query);
 }
 
@@ -45,28 +52,30 @@ class MaterialServices {
    *   eligibility M1..M6 / A2) / invalid_keeper (400)
    */
   async assignMaterialKeeper(dto, actor) {
+    const slotRow = normalizeSlotRow(dto.slotRow);
     return db.withTransaction(async (query) => {
-      const context = await MaterialRepository.assignmentContext(dto.goodsType, dto.keeperEmpNo, query);
+      const context = await MaterialRepository.assignmentContext(dto.goodsType, dto.keeperEmpNo, query, slotRow);
       if (!context) err('goods_type_not_found', 400);
       if (!context.eligible) err('invalid_material', 400);
       if (!context.validKeeper) err('invalid_keeper', 400);
-      const material = await this.#saveAssignment(context, dto, actor, 'actAssignMaterial', query);
+      const material = await this.#saveAssignment(context, { ...dto, slotRow }, actor, 'actAssignMaterial', query);
       return { material };
     });
   }
 
   // Gán nhiều NPL với cùng quy tắc kiểm tra và ghi nhật ký.
   async bulkAssignMaterialKeeper(dto, actor) {
+    const slotRow = normalizeSlotRow(dto.slotRow);
     const goodsTypes = Array.isArray(dto.goodsTypes) ? [...new Set(dto.goodsTypes)].sort() : [];
     if (!goodsTypes.length) err('goods_list_empty', 400);
     if (!await MaterialRepository.validateKeeper(dto.keeperEmpNo)) err('invalid_keeper', 400);
     return db.withTransaction(async (query) => {
       const materials = [];
       for (const goodsType of goodsTypes) {
-        const context = await MaterialRepository.assignmentContext(goodsType, dto.keeperEmpNo, query);
+        const context = await MaterialRepository.assignmentContext(goodsType, dto.keeperEmpNo, query, slotRow);
         if (!context?.eligible) continue;
         if (!context.validKeeper) err('invalid_keeper', 400);
-        materials.push(await this.#saveAssignment(context, dto, actor, 'actBulkAssignMaterial', query));
+        materials.push(await this.#saveAssignment(context, { ...dto, slotRow }, actor, 'actBulkAssignMaterial', query));
       }
       return { updated: materials.length, materials };
     });
@@ -74,18 +83,20 @@ class MaterialServices {
 
   // Chọn đúng một lệnh ghi và dùng kết quả OUTPUT cho phản hồi.
   async #saveAssignment(context, dto, actor, actionKey, query) {
-    const { goodsType, goodsTypeDesc, keeperName, assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note } = context;
-    const previous = assignmentId ? { assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note } : null;
+    const { goodsType, goodsTypeDesc, keeperName, assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow: previousSlotRow } = context;
+    if (dto.slotRow && !context.validSlotRow) err('invalid_slot_row', 400);
+    const slotRow = dto.slotRow === undefined ? previousSlotRow ?? null : dto.slotRow;
+    const previous = assignmentId ? { assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow: previousSlotRow } : null;
     const now = new Date().toISOString();
     const values = { goodsType, keeperEmpNo: dto.keeperEmpNo, assignedByEmpNo: actor.empNo,
-      assignedAt: now, note: dto.note ?? null };
+      assignedAt: now, note: dto.note ?? null, slotRow };
     const saved = assignmentId
       ? await MaterialRepository.updateAssignment(assignmentId, values, query)
       : await MaterialRepository.insertAssignment({ ...values, id: genId('kma') }, query);
     if (!saved) err('no_active_assignment', 404);
-    await logAssignment(actor, actionKey, goodsType, previous, dto.keeperEmpNo, now, query);
+    await logAssignment(actor, actionKey, goodsType, previous, dto.keeperEmpNo, now, query, slotRow);
     return { goodsType, goodsTypeDesc, keeperName, keeperEmpNo: dto.keeperEmpNo,
-      assignedAt: saved.assignedAt, isAssigned: true };
+      assignedAt: saved.assignedAt, slotRow, isAssigned: true };
   }
 
   /**
@@ -121,14 +132,14 @@ class MaterialServices {
     return db.withTransaction(async (query) => {
       const context = await MaterialRepository.assignmentContext(dto.goodsType, dto.keeperEmpNo, query);
       if (!context) err('goods_type_not_found', 400);
-      const { goodsType, goodsTypeDesc, assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note } = context;
+      const { goodsType, goodsTypeDesc, assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow: previousSlotRow } = context;
       if (!assignmentId || !context.isRequestedKeeper) err('no_active_assignment', 404);
       const now = new Date().toISOString();
       const saved = await MaterialRepository.deleteAssignment(assignmentId, keeperEmpNo, query);
       if (!saved) err('no_active_assignment', 404);
-      const previous = { assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note };
+      const previous = { assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note, slotRow: previousSlotRow };
       await logAssignment(actor, 'actRemoveMaterial', goodsType, previous, null, now, query);
-      return { material: { goodsType, goodsTypeDesc, keeperEmpNo: null, keeperName: null, assignedAt: null, isAssigned: false } };
+      return { material: { goodsType, goodsTypeDesc, keeperEmpNo: null, keeperName: null, assignedAt: null, slotRow: null, isAssigned: false } };
     });
   }
 }
