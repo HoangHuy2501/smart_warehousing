@@ -217,7 +217,15 @@ class MaterialModel {
     const { rows } = await db.query(`
       WITH assignments AS (
         SELECT keeper_emp_no, assigned_by_emp_no, assigned_at, ended_at, note
-        FROM whs_keeper_material_assignment WHERE goods_no = ?
+        FROM whs_keeper_material_assignment k
+        WHERE k.goods_no = ? AND (
+          k.ended_at IS NULL OR NOT EXISTS (
+            SELECT 1 FROM whs_activity a
+            WHERE a.action_key = 'actRemoveMaterial' AND
+              JSON_VALUE(CASE WHEN ISJSON(a.detail) = 1 THEN a.detail ELSE N'{}' END,
+                '$.previous.assignmentId') = k.id
+          )
+        )
         UNION ALL
         SELECT JSON_VALUE(j.detail, '$.previous.keeperEmpNo'),
           JSON_VALUE(j.detail, '$.previous.assignedByEmpNo'),
@@ -332,11 +340,12 @@ class MaterialModel {
     return rows;
   }
 
-  // Xóa đúng phân công đang mở và trả dữ liệu cũ để ghi nhật ký.
+  // Kết thúc đúng phân công đang mở và trả dữ liệu cũ để ghi nhật ký.
   async endAssignment(goodsNo, keeperEmpNo, query) {
     const { rows } = await query(`
-      DELETE FROM whs_keeper_material_assignment
-      OUTPUT deleted.keeper_emp_no AS [keeperEmpNo], deleted.assigned_by_emp_no AS [assignedByEmpNo],
+      UPDATE whs_keeper_material_assignment
+      SET ended_at = SYSUTCDATETIME()
+      OUTPUT deleted.id AS [assignmentId], deleted.keeper_emp_no AS [keeperEmpNo], deleted.assigned_by_emp_no AS [assignedByEmpNo],
         deleted.assigned_at AS [assignedAt], deleted.note AS [note]
       WHERE goods_no = ? AND keeper_emp_no = ? AND ended_at IS NULL
     `, [goodsNo, keeperEmpNo]);
