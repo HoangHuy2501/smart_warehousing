@@ -667,7 +667,7 @@ class PoModel {
       inner join bas_goods g with (nolock) on g.goods_no = o.goods_no
       inner join bas_goods_type gt with (nolock) on gt.goods_type = g.goods_type
       where p.close_sw = 0 and p1.close_sw = 0
-          and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 2, 0)
+          and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 4, 0)
           and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
           and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
           and n.sheet_no is not null
