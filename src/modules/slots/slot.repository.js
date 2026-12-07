@@ -644,6 +644,22 @@ class SlotModel {
     `);
     return rows;
   }
+  // GET /lots/slots — lấy ô kệ theo dãy đã đăng ký cho loại NPL.
+  async listForMaterialAssignment(empNo, goodsType) {
+    const { rows } = await db.query(`
+      SELECT s.code, s.warehouse, s.slot_row AS [row], s.floor, s.position,
+        s.keeper_emp_no AS [keeperId], CAST(s.is_full AS bit) AS [full],
+        a.goods_type AS [goodsType]
+      FROM dbo.whs_keeper_material_assignment AS a
+      INNER JOIN dbo.whs_slots AS s ON s.slot_row = a.slot_row AND s.warehouse = 'GIF3'
+      WHERE a.keeper_emp_no = ? AND a.ended_at IS NULL
+        AND (? IS NULL OR a.goods_type = ?)
+        AND s.active = 1 AND s.locked = 0
+      ORDER BY a.goods_type, s.slot_row, s.floor, s.position, s.code;
+    `, [empNo, goodsType, goodsType]);
+    return rows;
+  }
+
   // lấy chi tiết kệ theo code
   async getSlotDetails(code) {
     const { rows } = await db.query(`

@@ -1020,6 +1020,44 @@ function buildSwaggerSpec() {
           },
         },
       },
+      '/api/warehouse/lots/slots': {
+        get: {
+          tags: ['Lots'],
+          summary: 'Danh sách ô kệ theo phân công loại NPL',
+          description:
+            'Dùng tài khoản đăng nhập để tìm phân công còn hiệu lực và lấy các ô đang hoạt động, không bị khóa, có quyền truy cập trong dãy đã đăng ký tại GIF3. Theo xử lý hiện tại, nếu không tìm thấy phân công hoặc ô phù hợp, API trả mảng rỗng.',
+          parameters: [{
+            name: 'goodsType',
+            in: 'query',
+            description: 'Mã loại NPL. Bỏ trống để lấy theo mọi loại NPL được phân công.',
+            schema: { type: 'string', example: 'M1' },
+          }],
+          responses: {
+            200: {
+              description: 'Danh sách ô kệ theo loại NPL',
+              content: { 'application/json': { schema: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    code: { type: 'string', example: 'GIF3-A1-01-02' },
+                    warehouse: { type: 'string', example: 'GIF3' },
+                    row: { type: 'string', example: 'A1' },
+                    floor: { type: 'string', example: '01' },
+                    position: { type: 'string', example: '02' },
+                    keeperId: { type: 'string', nullable: true },
+                    full: { type: 'boolean' },
+                    goodsType: { type: 'string', example: 'M1' },
+                  },
+                },
+              } } },
+            },
+            400: ERROR_RESPONSE,
+            401: ERROR_RESPONSE,
+            403: ERROR_RESPONSE,
+          },
+        },
+      },
       '/api/warehouse/assign': {
         post: {
           tags: ['Lots'],
