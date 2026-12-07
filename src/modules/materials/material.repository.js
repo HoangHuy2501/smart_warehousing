@@ -371,18 +371,24 @@ class MaterialModel {
     return rows[0];
   }
 
-  // Cập nhật người phụ trách hoặc kết thúc dòng đang mở.
+  // Đổi người phụ trách trên dòng đang mở.
   async updateAssignment(id, values, query) {
-    const { keeperEmpNo, assignedByEmpNo, assignedAt, note, endedAt } = values;
+    const { keeperEmpNo, assignedByEmpNo, assignedAt, note } = values;
     const { rows } = await query(`
       UPDATE whs_keeper_material_assignment
-      SET keeper_emp_no = COALESCE(?, keeper_emp_no),
-        assigned_by_emp_no = COALESCE(?, assigned_by_emp_no),
-        assigned_at = COALESCE(?, assigned_at),
-        note = CASE WHEN ? IS NULL THEN ? ELSE note END, ended_at = ?
+      SET keeper_emp_no = ?, assigned_by_emp_no = ?, assigned_at = ?, note = ?
       OUTPUT inserted.assigned_at AS [assignedAt]
       WHERE id = ? AND ended_at IS NULL
-    `, [keeperEmpNo, assignedByEmpNo, assignedAt, endedAt, note, endedAt, id]);
+    `, [keeperEmpNo, assignedByEmpNo, assignedAt, note, id]);
+    return rows[0];
+  }
+  // Xóa đúng phân công đang mở của thủ kho được yêu cầu.
+  async deleteAssignment(id, keeperEmpNo, query) {
+    const { rows } = await query(`
+      DELETE FROM whs_keeper_material_assignment
+      OUTPUT deleted.id
+      WHERE id = ? AND keeper_emp_no = ? AND ended_at IS NULL
+    `, [id, keeperEmpNo]);
     return rows[0];
   }
 }

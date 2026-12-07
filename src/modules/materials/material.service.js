@@ -91,7 +91,7 @@ class MaterialServices {
     const previous = assignmentId ? { assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note } : null;
     const now = new Date().toISOString();
     const values = { goodsNo, keeperEmpNo: dto.keeperEmpNo, assignedByEmpNo: actor.empNo,
-      assignedAt: now, note: dto.note ?? null, endedAt: null };
+      assignedAt: now, note: dto.note ?? null };
     const saved = assignmentId
       ? await MaterialRepository.updateAssignment(assignmentId, values, query)
       : await MaterialRepository.insertAssignment({ ...values, id: genId('kma') }, query);
@@ -137,9 +137,7 @@ class MaterialServices {
       const { goodsNo, goodsName, assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note } = context;
       if (!assignmentId || !context.isRequestedKeeper) err('no_active_assignment', 404);
       const now = new Date().toISOString();
-      const saved = await MaterialRepository.updateAssignment(assignmentId, {
-        keeperEmpNo: null, assignedByEmpNo: null, assignedAt: null, note: null, endedAt: now,
-      }, query);
+      const saved = await MaterialRepository.deleteAssignment(assignmentId, keeperEmpNo, query);
       if (!saved) err('no_active_assignment', 404);
       const previous = { assignmentId, keeperEmpNo, assignedByEmpNo, assignedAt, note };
       await logAssignment(actor, 'actRemoveMaterial', goodsNo, previous, null, now, query);
