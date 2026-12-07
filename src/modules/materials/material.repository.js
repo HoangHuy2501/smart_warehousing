@@ -25,7 +25,7 @@
  * không chấp nhận nguyên văn (xem JSDoc của toDialect). Phân trang dùng
  * cú pháp chuẩn OFFSET ... FETCH NEXT ... — cả hai bên đều hỗ trợ.
  *
- * Nhóm truy vấn: (1) liệt kê/đếm NPL — listPaged (kèm câu đếm fallback
+ * Nhóm truy vấn: (1) liệt kê/đếm NPL — listMaterials (kèm câu đếm fallback
  * inline khi trang vượt cuối); (2) tra cứu & lịch sử phân công — byGoods/
  * history/activeByKeeper (bulkAssign tự dựng câu refetch danh sách động);
  * (3) ghi phân công — assignmentContext, insertAssignment, updateAssignment;
@@ -35,7 +35,6 @@
  */
 
 const db = require('../../config/db');
-const pagination = require('../../util/pagination');
 const { TABLES } = require('../../config/tables');
 
 /** Tên bảng logic (viết trong SQL) -> tên thật (kèm tiền tố nếu có). */
@@ -62,7 +61,7 @@ const TABLE_PAIRS = [
  * NPL eligibility 2026-10-21 (change request): NPL hợp lệ là goods_no bắt
  * đầu bằng M1..M6 hoặc A2 — LIKE từng prefix một (KHÔNG dùng 'M%' / 'A%'
  * rộng hơn, cũng không dùng LEFT / SUBSTRING để giữ SARGable). Dùng chung
- * cho: /materials (listPaged + count fallback) và validate
+ * cho: /materials (listMaterials + count fallback) và validate
  * (validateGoodsEligible — bản copy inline giữ nguyên như trước).
  * PACKING chưa có rule — TODO(PACKING), không đoán bằng goods_name.
  */
@@ -151,8 +150,8 @@ class MaterialModel {
    * @param {{ page: number, pageSize: number, search?: string }} opts
    * @returns {Promise<{ rows: Record<string, unknown>[], total: number }>}
    */
-  async listPaged(opts) {
-    const searchPattern = opts.search ? `%${opts.search}%` : null;
+  async listMaterials(search) {
+    const searchPattern = search ? `%${search}%` : null;
     const sql = `
     SELECT
       gt.goods_type AS [goodsType],
@@ -171,15 +170,10 @@ class MaterialModel {
         OR gt.goods_type LIKE ?
         OR gt.goods_type_desc LIKE ?
       )
+    ORDER BY gt.goods_type;
     `;
-    const result = await pagination({
-      query: toDialect(sql),
-      params: [searchPattern, searchPattern, searchPattern],
-      orderBy: toDialect('[goodsType]'),
-      page: opts.page,
-      pageSize: opts.pageSize,
-    });
-    return { rows: result.data, total: result.pagination.totalItems };
+    const { rows } = await db.query(toDialect(sql), [searchPattern, searchPattern, searchPattern]);
+    return rows;
   }
 
   /**

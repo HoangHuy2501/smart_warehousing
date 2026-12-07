@@ -24,24 +24,11 @@ function logAssignment(actor, actionKey, goodsType, previous, keeperEmpNo, acted
 }
 
 class MaterialServices {
-  /**
-   * GET /materials — { items, total, page, pageSize } (luôn phân trang).
-   * @param {object} query - { search?, page?, pageSize? }
-   * @returns {Promise<{items: object[], total: number, page: number, pageSize: number}>}
-   */
-  async listMaterials(query) {
-    const search = String(query.search || '').trim();
-    const page = Math.max(1, Number.parseInt(String(query.page), 10) || 1);
-    const pageSize = Math.min(
-      50,
-      Math.max(1, Number.parseInt(String(query.pageSize), 10) || 10)
-    );
-    const { rows, total } = await MaterialRepository.listPaged({
-      search: search || null,
-      page,
-      pageSize,
-    });
-    return { items: rows, total, page, pageSize };
+  // Trả toàn bộ loại NPL khớp từ khóa.
+  async listMaterials(query = {}) {
+    const search = String(query.search ?? '').trim();
+    const items = await MaterialRepository.listMaterials(search);
+    return { items, total: items.length };
   }
 
   /**
