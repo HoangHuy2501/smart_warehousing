@@ -28,7 +28,7 @@
  * Nhóm truy vấn: (1) liệt kê/đếm NPL — listPaged (kèm câu đếm fallback
  * inline khi trang vượt cuối); (2) tra cứu & lịch sử phân công — byGoods/
  * history/activeByKeeper (bulkAssign tự dựng câu refetch danh sách động);
- * (3) ghi phân công — assignSteps (cập nhật hoặc tạo dòng hiện tại);
+ * (3) ghi phân công — assignmentContext, insertAssignment, updateAssignment;
  * (4) validate — validateGoods/validateGoodsEligible/validateKeeper.
  *
  * Mỗi mã NPL có một dòng phân công đang mở. Lịch sử mới nằm trong whs_activity.
@@ -340,127 +340,50 @@ class MaterialModel {
     return rows;
   }
 
-  // Kết thúc đúng phân công đang mở và trả dữ liệu cũ để ghi nhật ký.
-  async endAssignment(goodsNo, keeperEmpNo, query) {
+  // Kiểm tra NPL, thủ kho và khóa phân công hiện tại trong một lần đọc.
+  async assignmentContext(goodsNo, keeperEmpNo, query) {
     const { rows } = await query(`
-      UPDATE whs_keeper_material_assignment
-      SET ended_at = SYSUTCDATETIME()
-      OUTPUT deleted.id AS [assignmentId], deleted.keeper_emp_no AS [keeperEmpNo], deleted.assigned_by_emp_no AS [assignedByEmpNo],
-        deleted.assigned_at AS [assignedAt], deleted.note AS [note]
-      WHERE goods_no = ? AND keeper_emp_no = ? AND ended_at IS NULL
-    `, [goodsNo, keeperEmpNo]);
+      SELECT g.goods_no AS [goodsNo], g.goods_name AS [goodsName],
+        CASE WHEN ${ELIGIBLE_NPL_SQL} THEN 1 ELSE 0 END AS [eligible],
+        k.emp_no AS [validKeeper], e.emp_name AS [keeperName],
+        CASE WHEN a.keeper_emp_no = ? THEN 1 ELSE 0 END AS [isRequestedKeeper],
+        a.id AS [assignmentId], a.keeper_emp_no AS [keeperEmpNo],
+        a.assigned_by_emp_no AS [assignedByEmpNo], a.assigned_at AS [assignedAt], a.note
+      FROM bas_goods g
+      LEFT JOIN whs_keeper_material_assignment a WITH (UPDLOCK, HOLDLOCK)
+        ON a.goods_no = g.goods_no AND a.ended_at IS NULL
+      LEFT JOIN whs_user_role k ON k.emp_no = ? AND k.role = 'KEEPER' AND k.active = 1 AND k.locked = 0
+      LEFT JOIN bas_emp e ON e.emp_no = k.emp_no
+      WHERE g.goods_no = ?
+    `, [keeperEmpNo, keeperEmpNo, goodsNo]);
     return rows[0] ?? null;
   }
 
-  // Lưu phân công hiện tại và gọi ghi nhật ký trước khi commit.
-  async assign(values, query, logChange) {
-    if (query) return this.assignSteps(values, query, logChange);
-    return db.withTransaction((txQuery) => this.assignSteps(values, txQuery, logChange));
-  }
-
-  // Gán nhiều mã NPL trong cùng transaction.
-  async bulkAssign(values, logChange) {
-    // Id từng dòng assignment do SERVICE sinh sẵn (values.ids, cùng thứ
-    // tự goodsNos) — repository không phụ thuộc ngược sang service layer
-    // (refactor 2026-10-26 theo mẫu Kanban).
-    const pendingIds = Array.isArray(values.ids) ? [...values.ids] : [];
-    return db.withTransaction(async (txQuery) => {
-      const results = [];
-      for (const goodsNo of values.goodsNos) {
-        const existsSql = `
-    -- DECLARE @goodsNo VARCHAR(30) = 'ITEM-SPCC';
-    SELECT COUNT(*) AS [n]
-    FROM bas_goods g
-    WHERE g.goods_no = ?
-  `;
-        const existsParams = [goodsNo];
-        guardParams(existsParams);
-        const exists = await txQuery(toDialect(existsSql), existsParams);
-        if (Number(exists.rows[0] ? exists.rows[0].n : 0) === 0) continue;
-        const eligibleSql = `
-    -- DECLARE @goodsNo VARCHAR(30) = 'M1001';
-    SELECT COUNT(*) AS [n]
-    FROM bas_goods g
-    WHERE g.goods_no = ?
-      AND (
-        g.goods_no LIKE 'M1%' OR g.goods_no LIKE 'M2%'
-        OR g.goods_no LIKE 'M3%' OR g.goods_no LIKE 'M4%'
-        OR g.goods_no LIKE 'M5%' OR g.goods_no LIKE 'M6%'
-        OR g.goods_no LIKE 'A2%'
-      )
-  `;
-        const eligibleParams = [goodsNo];
-        guardParams(eligibleParams);
-        const eligible = await txQuery(
-          toDialect(eligibleSql),
-          eligibleParams
-        );
-        if (Number(eligible.rows[0] ? eligible.rows[0].n : 0) === 0) continue;
-        const id = pendingIds.shift();
-        if (!id) {
-          throw new Error(
-            '[material.repository] bulkAssign thiếu id cho dòng assignment mới'
-          );
-        }
-        await this.assignSteps(
-          {
-            id,
-            goodsNo,
-            keeperEmpNo: values.keeperEmpNo,
-            assignedByEmpNo: values.assignedByEmpNo,
-            assignedAt: values.assignedAt,
-            note: values.note ?? null,
-          },
-          txQuery, logChange
-        );
-        results.push(goodsNo);
-      }
-      if (results.length === 0) return [];
-      // Refetch tất cả goods vừa gán để trả full shape
-      const placeholders = results.map(() => '?').join(', ');
-      const refetchSql = `
-    -- DECLARE @goodsNo VARCHAR(30) = 'ITEM-SPCC'; -- 1 dong DECLARE moi goods
-    SELECT
-      g.goods_no AS [goodsNo],
-      g.goods_name AS [goodsName],
-      a.keeper_emp_no AS [keeperEmpNo],
-      e.emp_name AS [keeperName],
-      a.assigned_at AS [assignedAt],
-      CAST(CASE WHEN a.id IS NULL THEN 0 ELSE 1 END AS BIT) AS [isAssigned]
-    FROM bas_goods g
-    LEFT JOIN whs_keeper_material_assignment a
-      ON a.goods_no = g.goods_no AND a.ended_at IS NULL
-    LEFT JOIN bas_emp e ON e.emp_no = a.keeper_emp_no
-    WHERE g.goods_no IN (${placeholders})
-    ORDER BY g.goods_no
-  `;
-      const refetchParams = [...results];
-      guardParams(refetchParams);
-      const { rows } = await txQuery(toDialect(refetchSql), refetchParams);
-      return rows;
-    });
-  }
-
-  // Cập nhật dòng đang mở hoặc thêm mới, rồi ghi lại phân công trước đó.
-  async assignSteps(values, query, logChange) {
+  // Tạo dòng phân công đầu tiên.
+  async insertAssignment(values, query) {
     const { id, goodsNo, keeperEmpNo, assignedByEmpNo, assignedAt, note } = values;
     const { rows } = await query(`
-      UPDATE whs_keeper_material_assignment WITH (UPDLOCK, HOLDLOCK)
-      SET keeper_emp_no = ?, assigned_by_emp_no = ?, assigned_at = ?, note = ?
-      OUTPUT deleted.keeper_emp_no AS [keeperEmpNo], deleted.assigned_by_emp_no AS [assignedByEmpNo],
-        deleted.assigned_at AS [assignedAt], deleted.note AS [note]
-      WHERE goods_no = ? AND ended_at IS NULL
-    `, [keeperEmpNo, assignedByEmpNo, assignedAt, note ?? null, goodsNo]);
-    const previous = rows[0] ?? null;
-    if (!previous) {
-      await query(`
-        INSERT INTO whs_keeper_material_assignment
-          (id, goods_no, keeper_emp_no, assigned_by_emp_no, assigned_at, note)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `, [id, goodsNo, keeperEmpNo, assignedByEmpNo, assignedAt, note ?? null]);
-    }
-    if (logChange) await logChange(goodsNo, previous, keeperEmpNo, assignedAt, query);
-    return this.byGoods(goodsNo, query);
+      INSERT INTO whs_keeper_material_assignment
+        (id, goods_no, keeper_emp_no, assigned_by_emp_no, assigned_at, note)
+      OUTPUT inserted.assigned_at AS [assignedAt]
+      VALUES (?, ?, ?, ?, ?, ?)
+    `, [id, goodsNo, keeperEmpNo, assignedByEmpNo, assignedAt, note]);
+    return rows[0];
+  }
+
+  // Cập nhật người phụ trách hoặc kết thúc dòng đang mở.
+  async updateAssignment(id, values, query) {
+    const { keeperEmpNo, assignedByEmpNo, assignedAt, note, endedAt } = values;
+    const { rows } = await query(`
+      UPDATE whs_keeper_material_assignment
+      SET keeper_emp_no = COALESCE(?, keeper_emp_no),
+        assigned_by_emp_no = COALESCE(?, assigned_by_emp_no),
+        assigned_at = COALESCE(?, assigned_at),
+        note = CASE WHEN ? IS NULL THEN ? ELSE note END, ended_at = ?
+      OUTPUT inserted.assigned_at AS [assignedAt]
+      WHERE id = ? AND ended_at IS NULL
+    `, [keeperEmpNo, assignedByEmpNo, assignedAt, endedAt, note, endedAt, id]);
+    return rows[0];
   }
 }
 
