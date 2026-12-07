@@ -647,9 +647,19 @@ class PoModel {
     return rows
   }
   // GET /api/warehouse/DashboardDetailPoReceipt — phân trang chi tiết tạm nhập.
-  async DashboardDetailPoReceipt({ page, pageSize, keyword } = {}) {
+  // monthRange: { start, end } khi FE click một cột tháng trên biểu đồ; bỏ trống
+  // thì giữ cửa sổ 5 tháng gần nhất như trước.
+  async DashboardDetailPoReceipt({ page, pageSize, keyword, monthRange, count = true, onlyCount = false } = {}) {
     const term = typeof keyword === 'string' ? keyword.trim() : '';
     const pattern = term ? `%${term}%` : null;
+    const range = monthRange && monthRange.start && monthRange.end ? monthRange : null;
+    // Chỉ lọc đúng tháng được chọn, hoặc mặc định 5 tháng gần nhất.
+    const dateFilter = range
+      ? `and n1.sheet_date >= CAST(? AS DATE)
+          and n1.sheet_date <  CAST(? AS DATE)`
+      : `and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 4, 0)
+          and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)`;
+    const dateParams = range ? [range.start, range.end] : [];
     const query = `
       select n.id as notice_detail_id, n.def02 as [Style], gt.goods_type_desc as [Mat Type],o.sheet_id,
             o.goods_no as [Mat No.], g.goods_name as [Mat Name],p.req_date  as [PMC Req Date],
@@ -667,8 +677,7 @@ class PoModel {
       inner join bas_goods g with (nolock) on g.goods_no = o.goods_no
       inner join bas_goods_type gt with (nolock) on gt.goods_type = g.goods_type
       where p.close_sw = 0 and p1.close_sw = 0
-          and n1.sheet_date >= DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) - 4, 0)
-          and n1.sheet_date <  DATEADD(MONTH, DATEDIFF(MONTH, 0, GETDATE()) + 1, 0)
+          ${dateFilter}
           and left(o.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
           and n.sheet_no is not null
           AND (
@@ -678,9 +687,20 @@ class PoModel {
             OR g.goods_name LIKE ?
           )
     `;
+    // Câu đếm phải quét cả tháng qua 8 join (~0,85s) nên cache ngắn hạn theo bộ lọc,
+    // đổi trang trong cùng tháng sẽ không phải đếm lại.
+    const countCacheTtlMs = Number(process.env.DETAIL_COUNT_CACHE_MS ?? 60000);
     return pagination({
-      query, params: [pattern, pattern, pattern, pattern], page, pageSize,
+      query, params: [...dateParams, pattern, pattern, pattern, pattern], page, pageSize,
       orderBy: '[Temp Rcv Date],notice_detail_id',
+      // Plan mặc định cho khoảng ngày dạng tham số bị estimate sai (COUNT chậm gấp
+      // ~5 lần); RECOMPILE buộc tối ưu lại theo giá trị thật của từng request.
+      option: 'OPTION (RECOMPILE)',
+      parallel: true,
+      countCacheKey: `${range ? range.start : 'window'}|${range ? range.end : 'now'}|${pattern ?? ''}`,
+      countCacheTtlMs: Number.isFinite(countCacheTtlMs) && countCacheTtlMs > 0 ? countCacheTtlMs : 0,
+      count,
+      onlyCount,
     });
   }
   // tổng giá trị lô hàng giao sớm và lô hàng dự kiến về trong 1 tuần và tỏng số kệ trống

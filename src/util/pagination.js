@@ -12,10 +12,43 @@ function positiveInt(value, fallback, max = Number.MAX_SAFE_INTEGER) {
   return Math.min(number, max);
 }
 
+// Cache ngắn hạn cho câu đếm: cùng bộ lọc trong vài chục giây thì dùng lại tổng
+// số dòng, tránh đếm lại một bảng lớn mỗi lần đổi trang.
+const countCache = new Map();
+const COUNT_CACHE_MAX = 200;
+
+// Đọc tổng số dòng đã cache, bỏ qua mục hết hạn.
+function readCountCache(key, now) {
+  const hit = countCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= now) {
+    countCache.delete(key);
+    return null;
+  }
+  return hit.totalItems;
+}
+
+// Ghi tổng số dòng vào cache kèm hạn dùng.
+function writeCountCache(key, totalItems, ttlMs, now) {
+  if (countCache.size >= COUNT_CACHE_MAX) {
+    for (const [cachedKey, value] of countCache) {
+      if (value.expiresAt <= now) countCache.delete(cachedKey);
+    }
+    if (countCache.size >= COUNT_CACHE_MAX) countCache.clear();
+  }
+  countCache.set(key, { totalItems, expiresAt: now + ttlMs });
+}
+
 // Lấy trang kết quả và đếm số dòng theo cùng câu SELECT.
+// option: query hint gắn cuối mỗi câu lệnh, ví dụ 'OPTION (RECOMPILE)' khi bộ lọc
+// tham số làm SQL Server chọn plan kém.
+// countCacheKey + countCacheTtlMs: bật cache cho câu đếm khi câu đếm tốn kém mà
+// dữ liệu không đổi từng giây.
+// onlyCount: bỏ câu lấy trang, chỉ trả tổng số dòng (dùng cho request đếm nền).
 async function pagination({
   query, params = [], page, pageSize, orderBy = '(SELECT NULL)',
-  count = true, distinctBy, withSql = '', parallel = false, executeQuery = db.query,
+  count = true, distinctBy, withSql = '', parallel = false, executeQuery = db.query, option = '',
+  countCacheKey, countCacheTtlMs = 0, onlyCount = false,
 }) {
   const currentPage = positiveInt(page, 1);
   const limit = positiveInt(pageSize, 20, 500);
@@ -23,6 +56,10 @@ async function pagination({
   if (!Number.isSafeInteger(offset)) throw new Error('Pagination offset is too large');
   if (typeof query !== 'string' || !query.trim()) throw new Error('SQL query is required');
   if (typeof orderBy !== 'string' || !orderBy.trim()) throw new Error('ORDER BY is required');
+  if (option && !/^OPTION\s*\([A-Za-z0-9_ ,()]+\)$/i.test(option)) {
+    throw new Error('Invalid SQL option hint');
+  }
+  const hint = option ? ` ${option}` : '';
 
   const base = query.trim().replace(/;+\s*$/, '');
   const from = `FROM (${base}) AS pg_source`;
@@ -41,28 +78,45 @@ async function pagination({
     SELECT *
     ${from}
     ORDER BY ${orderBy}
-    OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+    OFFSET ? ROWS FETCH NEXT ? ROWS ONLY${hint};
   `, [...params, offset, limit]);
 
-  const countResult = count ? executeQuery(`
+  const cacheKey = count && countCacheTtlMs > 0 && countCacheKey ? countCacheKey : null;
+  const cachedTotal = cacheKey ? readCountCache(cacheKey, Date.now()) : null;
+  const countResult = count && cachedTotal === null ? executeQuery(`
     ${withSql}
     SELECT ${countFunction}(*) AS ${totalAlias}${distinctCount}
-    ${from};
+    ${from}${hint};
   `, params) : null;
-  const [totals, pageResult] = parallel
-    ? await Promise.all([countResult, fetchPage()])
-    : [await countResult, null];
+  let totals = null;
+  let pageResult = null;
+  if (onlyCount) {
+    totals = countResult ? await countResult : null;
+  } else if (parallel) {
+    [totals, pageResult] = await Promise.all([countResult, fetchPage()]);
+  } else {
+    totals = await countResult;
+  }
 
-  const totalItems = totals ? Number(totals.rows[0].totalItems) : null;
-  const totalDistinct = totals && distinctBy ? Number(totals.rows[0].totalDistinct) : null;
+  let totalItems = cachedTotal;
+  let totalDistinct = null;
+  if (totalItems === null && totals) {
+    totalItems = Number(totals.rows[0].totalItems);
+    totalDistinct = distinctBy ? Number(totals.rows[0].totalDistinct) : null;
+    if (cacheKey && Number.isSafeInteger(totalItems)) {
+      writeCountCache(cacheKey, totalItems, countCacheTtlMs, Date.now());
+    }
+  }
   if ((totalItems !== null && !Number.isSafeInteger(totalItems)) ||
       (totalDistinct !== null && !Number.isSafeInteger(totalDistinct))) {
     throw new Error('Total count exceeds safe JS integer range');
   }
 
-  const data = totalItems !== null && offset >= totalItems
+  const data = onlyCount
     ? []
-    : (pageResult ?? await fetchPage()).rows;
+    : totalItems !== null && offset >= totalItems
+      ? []
+      : (pageResult ?? await fetchPage()).rows;
 
   return {
     data,

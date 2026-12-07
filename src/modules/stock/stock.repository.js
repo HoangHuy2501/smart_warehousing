@@ -36,15 +36,19 @@ class StockRepository {
         return result.recordset;
     }
     // dashboard danh sách bảng chi tiết tồn kho
-    async DetailInStock({ page, pageSize, keyword } = {}) {
+    async DetailInStock({ page, pageSize, keyword, matGroup } = {}) {
         const term = typeof keyword === 'string' ? keyword.trim() : '';
         const pattern = term ? `%${term}%` : null;
+        // Lọc theo nhóm NPL (M1–M6) khi bấm vào một vòng tròn trên dashboard.
+        const group = typeof matGroup === 'string' && matGroup ? matGroup : null;
+        const groupFilter = group ? 'and left(st.goods_no, 2) = ?' : '';
         const query = `
             select st.made_lot as [Mat Lot.],st.cust_style as [Style], st.goods_type_desc as [Mat Type], st.goods_no as [Mat No.], st.goods_name as [Mat Name], 
             st.stock_in_date as [PO WH Date], datediff(day, st.stock_in_date, getdate()) as [Stock Days], st.end_qty as [Stock Qty]
             from bi_stock st with (nolock)
             where st.st_no = '101'  and st.end_qty > 0  and left(st.goods_no, 2) in ('M1', 'M2', 'M3', 'M4', 'M5', 'M6')
             and st.stock_in_date >= datefromparts(year(getdate()) - 3, 1, 1)
+            ${groupFilter}
             AND (
                 CAST(? AS NVARCHAR(4000)) IS NULL
                 OR st.made_lot LIKE ?
@@ -55,7 +59,7 @@ class StockRepository {
         `;
         const pool = await getPool();
         return pagination({
-            query, params: [pattern, pattern, pattern, pattern, pattern], page, pageSize,
+            query, params: [...(group ? [group] : []), pattern, pattern, pattern, pattern, pattern], page, pageSize,
             orderBy: '[Stock Days] DESC, [Mat No.], [Mat Lot.]',
             executeQuery: (text, params) => executeSqlServerRequest(pool.request(), text, params),
         });
